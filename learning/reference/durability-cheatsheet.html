@@ -7,7 +7,7 @@
   <nav class="crumbs"><a href="../index.html">← 课程地图</a></nav>
   <div class="kicker">Reference · 随课更新</div>
   <h1>持久化与崩溃一致性速查</h1>
-  <div class="meta"><span>覆盖：第 1 课</span><span>可打印</span><span>"导论" = 《操作系统导论》（OSTEP 中文版）</span></div>
+  <div class="meta"><span>覆盖：第 1–2 课</span><span>可打印</span><span>"导论" = 《操作系统导论》（OSTEP 中文版）</span></div>
 </header>
 
 <main>
@@ -21,6 +21,38 @@
     <tr><td><code>fsync(fd)</code></td><td>该文件的脏数据与 inode 已刷到设备</td><td>新文件的<strong>目录项</strong>已持久</td><td>导论 §39.6</td></tr>
     <tr><td><code>rename(a, b)</code></td><td>名字已在内核中切换；对崩溃原子（usually）</td><td>切换已持久；a 的<strong>内容</strong>已持久</td><td>导论 §39.7</td></tr>
     <tr><td><code>fsync(dirfd)</code></td><td>目录内容（创建 / 改名 / 删除）已持久</td><td>目录里各文件的内容已持久</td><td>导论 §39.6</td></tr>
+    <tr><td><code>fdatasync(fd)</code></td><td>数据 + 读回所需的元数据（<strong>大小</strong>）已持久</td><td>mtime / atime 已持久</td><td>Linux fsync(2)</td></tr>
+    <tr><td><code>O_DIRECT</code> 写</td><td>绕开页缓存，直接送往设备</td><td>持久；元数据已写；设备缓存已刷</td><td>Linux open(2)</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>fsync 到底刷到哪（第 2 课）</h2>
+<pre><code>应用缓冲 →write()→ 页缓存 →fsync→ 设备写缓存 →刷新缓存命令→ 持久介质
+                                   ↑ macOS fsync(2) 止于此      ↑ Linux fsync、macOS F_FULLFSYNC</code></pre>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>调用</th><th>返回时最多到</th><th>备注</th><th>出处</th></tr></thead>
+  <tbody>
+    <tr><td>Linux <code>fsync</code></td><td>介质</td><td>"includes writing through or flushing a disk cache"</td><td>Linux fsync(2)</td></tr>
+    <tr><td>macOS <code>fsync(2)</code></td><td>设备写缓存</td><td>可能丢、可能乱序</td><td>Apple fsync(2)</td></tr>
+    <tr><td>macOS <code>F_FULLFSYNC</code></td><td>介质</td><td>fsync + 要求盘刷缓存；慢（本机 p50 3.9 ms）</td><td>Apple fcntl(2)；spec-closure:92</td></tr>
+    <tr><td>macOS <code>F_BARRIERFSYNC</code></td><td>只保证先后</td><td>不能当确认点</td><td>导论 §42.3 补充框</td></tr>
+    <tr><td>Go <code>os.File.Sync</code>（darwin）</td><td>介质</td><td>= F_FULLFSYNC；仅 <code>ENOTSUP</code> 时回退 fsync（V-10）</td><td><code>internal/poll/fd_fsync_darwin.go:13-31</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p>前提：硬件如实执行刷新命令（导论 §42.3：有的盘会忽略屏障请求）。</p>
+
+<h2>CairnKV vfs 映射（durability.md §1.1）</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>原语</th><th>Linux</th><th>darwin</th></tr></thead>
+  <tbody>
+    <tr><td><code>Sync</code></td><td><code>fsync</code></td><td><code>F_FULLFSYNC</code>（ENOTSUP → fsync）</td></tr>
+    <tr><td><code>SyncData</code></td><td><code>fdatasync</code></td><td>同 <code>Sync</code></td></tr>
+    <tr><td><code>SyncTo(n)</code></td><td><code>sync_file_range(WRITE)</code>，<strong>无保证</strong></td><td>空操作</td></tr>
+    <tr><td><code>OpenDir</code> + <code>Sync</code></td><td>只读打开 + <code>fsync</code></td><td>同 <code>Sync</code></td></tr>
   </tbody>
 </table>
 </div>
@@ -42,16 +74,17 @@
 <p>两条原则：<strong>内容先于名字落盘</strong>（② 在 ③ 前）；<strong>目录改动要 fsync 目录</strong>（④ 在 ③ 后）。</p>
 
 <h2>CairnKV：标记文件版（S1–S6）</h2>
-<pre><code>S2 Create(marker.manifest.&lt;iter&gt;.&lt;MANIFEST-N&gt;) → S3 Sync + Close
-→ S4 Remove(旧标记) → S5 Sync(dir)  // 失败 ⇒ panic，不可恢复</code></pre>
-<p>来源：<code>.autoresearch/work/iter-15-manifest-versioning.md:375-386</code>；<code>pebble/vfs/atomicfs/marker.go</code>。</p>
+<pre><code>P1 Create(MANIFEST-新) + Write(头 + 快照) → P2 Sync → P4 Sync(dir)        // D1
+S2 Create(marker.manifest.&lt;iter&gt;.MANIFEST-新) → S3 Sync → S5 Sync(dir)   // D2 = 提交点 CP-2
+S6 内存切换 → S4 Remove(旧标记, 旧 MANIFEST)  // 最后删；失败只记录，下次 Open 清理</code></pre>
+<p>P1–S5 任一失败：Open 期间返回错误，运行期毒化。删除放最后（SC-47）：未同步的目录操作可能只生效一部分，先删旧标记可能一个都不剩。来源：<code>docs/durability.md</code> §6.2；<code>pebble/vfs/atomicfs/marker.go</code>。</p>
 
 <h2>CairnKV 目录 fsync 调用点 D1–D6</h2>
 <div class="table-wrap">
 <table>
   <thead><tr><th>#</th><th>时机</th><th>防</th></tr></thead>
   <tbody>
-    <tr><td>D1</td><td>创建 / 滚动 MANIFEST 之前</td><td>MANIFEST 自身目录项未持久</td></tr>
+    <tr><td>D1</td><td>新 MANIFEST fsync 之后、创建标记之前（P4）</td><td>标记指向一个目录里没有的 MANIFEST</td></tr>
     <tr><td>D2</td><td>切换标记的 S5</td><td>"当前 MANIFEST"切换未持久</td></tr>
     <tr><td>D3</td><td>SST 刷完、登记进 MANIFEST 之前</td><td>元数据引用不存在的文件</td></tr>
     <tr><td>D4</td><td>合并删除旧 SST 之后</td><td>删除结果不确定（文件"复活"）</td></tr>

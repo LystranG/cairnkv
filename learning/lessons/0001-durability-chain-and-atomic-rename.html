@@ -141,7 +141,7 @@ fsync(dirfd)                // ④ 换名这件事落盘</code></pre>
 <h2>4. 在 CairnKV 里，它出现在哪</h2>
 
 <p>先说一个区别。LevelDB 的 <code>SetCurrentFile</code> 用的正是上面的 ①②③：<code>WriteStringToFileSync</code> 写 tmp 并 fsync，再 <code>RenameFile</code> 成 CURRENT。
-CairnKV 按研究结论<strong>不用 CURRENT + rename</strong>，而是改用 Pebble 式的<strong>标记文件</strong>：新建一个名字里带着 MANIFEST 编号的标记文件，Sync 它，删掉旧标记，最后 fsync 目录。
+CairnKV 按研究结论<strong>不用 CURRENT + rename</strong>，而是改用 Pebble 式的<strong>标记文件</strong>：新建一个名字里带着 MANIFEST 编号的空文件，Sync 它，fsync 目录（这一步完成才算切换成功），最后才删掉旧标记。<span class="note">2026-11-06 更正：本课初版写成"先删旧标记、再 fsync 目录"，那是旧版规格。现行规格（durability.md §6.2、SC-47）把删除挪到最后：未同步的目录操作可能只生效一部分，先删旧标记的话，崩溃后可能一个标记都不剩。</span>
 形式不同，原则相同：<strong>内容先落盘，再让目录改动落盘</strong>。</p>
 <span class="side">LevelDB：<code>leveldb/db/filename.cc:123-139 @ 7ee830d</code>。CairnKV 的步骤 S1–S6：<code>.autoresearch/work/iter-15-manifest-versioning.md</code> 第 375–386 行，源自 <code>pebble/vfs/atomicfs/marker.go</code>。</span>
 
@@ -151,7 +151,7 @@ CairnKV 按研究结论<strong>不用 CURRENT + rename</strong>，而是改用 P
 <table>
   <thead><tr><th>编号</th><th>时机</th><th>防什么</th></tr></thead>
   <tbody>
-    <tr><td>D2</td><td><code>SetCurrentManifest</code> 新建标记、删旧标记之后（S5）</td><td>和本课 ④ 同理：让"当前 MANIFEST 是谁"的切换持久</td></tr>
+    <tr><td>D2</td><td>新标记创建并 Sync 之后（S5）</td><td>和本课 ④ 同理：让"当前 MANIFEST 是谁"的切换持久</td></tr>
     <tr><td>D3</td><td>SSTable 刷完、写进 MANIFEST <strong>之前</strong></td><td>MANIFEST 引用一个目录里没有的文件</td></tr>
     <tr><td>D4</td><td>合并删除旧 SST 之后</td><td>重启后"文件在不在"不确定</td></tr>
   </tbody>
@@ -253,7 +253,7 @@ Status status = SyncDirIfManifest();</code></pre>
   <span class="label">带回仓库（可选，约 15 分钟设计 + 编码随 M0 进度）</span>
   <p>M0 练习 3 要用"记录调用序列的包装 FS"断言目录 Sync 发生在 rename 之后。先不写代码，在 <code>docs/adr/</code> 或草稿里列出：</p>
   <ol>
-    <li>切换一次 MANIFEST 标记（iter-15 的 S1–S6）时，你期望包装 FS 记录到的<strong>完整调用序列</strong>（Create、Sync、Close、Remove、OpenDir、Sync……）；</li>
+    <li>切换一次 MANIFEST 标记（durability.md §6.2 的 P1–P4、S1–S6）时，你期望包装 FS 记录到的<strong>完整调用序列</strong>（Create、Sync、Close、Remove、OpenDir、Sync……）；<span class="note">背景（2026-11-06 补）：MANIFEST 是一个只追加的元数据日志，记录"现在有哪些 SSTable"。它会越写越长，所以隔一段时间要另写一个新 MANIFEST（只含当前快照），再把"当前用哪个 MANIFEST"切换过去。标记文件就是记录这个"当前"的那个空文件，它的名字里带着 MANIFEST 编号。</span></li>
     <li>你的测试断言写成"出现顺序"还是"完全相等"？两种各会漏掉 / 误报什么？</li>
     <li>思考题：LevelDB 的 <code>SetCurrentFile</code> 在 rename 之后<strong>没有</strong>显式 fsync 目录。按本课的说法，这留下了什么窗口？它可能靠什么兜底？（猜一个答案就行，下节课一起查源码核对。）</li>
   </ol>
@@ -274,7 +274,7 @@ Status status = SyncDirIfManifest();</code></pre>
 
 <footer class="lesson">
   <span><a href="../index.html">课程地图</a> · <a href="../reference/durability-cheatsheet.html">速查：持久化</a></span>
-  <span>下一课：fsync 到底刷到哪（macOS <code>F_FULLFSYNC</code>）→</span>
+  <span><a href="0002-where-fsync-flushes-to.html">下一课：fsync 到底刷到哪（macOS <code>F_FULLFSYNC</code>）→</a></span>
 </footer>
 
 <script src="../assets/quiz.js"></script>

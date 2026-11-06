@@ -133,6 +133,19 @@ ol.checklist input { margin-right: .4rem; accent-color: var(--accent); }
 ol.checklist .ref { display: block; color: var(--muted); font-size: .82rem; margin-left: 1.5rem; }
 .checklist-progress { font-family: var(--sans); font-size: .8rem; color: var(--muted); text-align: right; }
 
+/* ===== 组件：逐条判定（classify.js） ===== */
+.classify { font-family: var(--sans); font-size: .9rem; border: 1px solid var(--rule); border-radius: 6px; padding: .4rem 1.1rem .8rem; margin: 1.2rem 0; }
+.classify .item { padding: .7rem 0; border-bottom: 1px solid var(--rule); }
+.classify .item .text { line-height: 1.65; margin-bottom: .45rem; }
+.classify .choices { display: flex; flex-wrap: wrap; gap: .45rem; }
+.classify .choices button { font: inherit; font-size: .85rem; padding: .3rem .8rem; border: 1px solid var(--rule); border-radius: 4px; background: var(--bg); color: var(--fg); cursor: pointer; }
+.classify .choices button:hover:not([disabled]) { border-color: var(--accent); }
+.classify .choices button.correct { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.classify .choices button.wrong { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.classify .choices button[disabled] { cursor: default; }
+.classify .why { margin-top: .5rem; line-height: 1.7; color: var(--muted); }
+.classify-score { font-size: .8rem; color: var(--muted); text-align: right; margin-top: .5rem; }
+
 /* 表格内的小号补充说明 */
 .note { display: block; color: var(--muted); font-size: .8rem; margin-top: .3rem; }
 

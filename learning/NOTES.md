@@ -34,7 +34,7 @@
 ## 课程路线（草案，按 ZPD 动态调整）
 A. 存储与文件系统（§2.1，M0–M1 前）
   1. 持久化链路 + 原子替换协议（write/fsync/rename/目录 fsync） ← 0001
-  2. macOS `F_FULLFSYNC`、`fdatasync`、`O_DIRECT` 的差别（自测 2）
+  2. macOS `F_FULLFSYNC`、`fdatasync`、`O_DIRECT` 的差别（自测 2） ← 0002（2026-11-06）
   3. fsync 失败语义（fsyncgate）→ 为什么要毒化（V-04）
   4. torn write、扇区原子性与 CRC（自测 4）
   5. mmap 的代价（自测 3、5）
@@ -55,5 +55,13 @@ C. 测试方法论（§2.4）
 每 3–4 课插一次间隔复习（混合旧题）。
 
 ## 工作笔记
+- 用户开发机是 macOS（本机 `go version` 为 darwin/arm64），Linux 测试跑在 Docker 里。F_FULLFSYNC 与"VM 里 fsync 偏便宜"对用户是切身问题，可多举本机例子。
+- 第 1 课已补交（2026-11-06），结论见 [[0003-lesson1-dir-fsync-solid-lsm-metadata-unknown]]。用户交作业的格式：得分 + 首次错题号 + 默写 + 作业 + 疑问，直接在对话里打字。
+- 第 3 课起加难度：测验以"给场景推后果"为主，默写要求写"为什么"（[[0004-lesson2-sync-levels-solid-raise-difficulty]]）。
+- 前置课要先讲清"这个模块本身是什么、为什么要有它"，再讲原理与平台映射。第 2 课讲完 fsync 分层后，用户仍问"vfs 是什么"（2026-11-06），已在对话中补讲。
+- 课里引用 LSM 组件或仓库编号前先解释一两句（用户在第 1 课作业被 MANIFEST / S1–S6 卡住）。
+- 组件库：quiz.js（单选）、sequencer.js（排序）、checklist.js（清单）、classify.js（逐条二选/多选判定，第 2 课新增，适合"断电后在不在"类批量判断）。
+- 第 1 课作业第 3 题（LevelDB SetCurrentFile 无目录 fsync）已在第 2 课"上节回顾"核对；其中"删除与改名只生效一个"的问题留到第 6 课。
+- 第 3 课开头要回答第 2 课留下的问题：LevelDB SyncFd 在 F_FULLFSYNC 任意失败后都回退 fdatasync，EIO 后再同步成功是否被误当成持久（对接 fsyncgate / PS-1）。
 - 测验答案保持等长、正确选项位置轮换
 - GLOSSARY.md 尚未建立：等用户能正确使用术语后再收录（首批候选：page cache、durability、atomic replace、directory entry）

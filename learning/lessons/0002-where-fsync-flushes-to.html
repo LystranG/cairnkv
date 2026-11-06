@@ -1,0 +1,385 @@
+<title>第 2 课 · fsync 到底刷到哪</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="../assets/course.css">
+<!-- 第 2 课：盘上的写缓存、macOS 的 F_FULLFSYNC、fdatasync 与 O_DIRECT。M0 vfs 的前置课。 -->
+
+<header class="lesson">
+  <nav class="crumbs"><a href="../index.html">← 课程地图</a> · <a href="0001-durability-chain-and-atomic-rename.html">上一课</a> · <a href="../reference/durability-cheatsheet.html">速查：持久化</a></nav>
+  <div class="kicker">A · 存储与文件系统 · 第 2 课</div>
+  <h1>fsync 到底刷到哪</h1>
+  <p class="subtitle">磁盘自己的写缓存、macOS 的 F_FULLFSYNC、fdatasync 省掉了什么、O_DIRECT 不管什么</p>
+  <div class="meta">
+    <span>约 70 分钟（可在第 6 步后分开）</span>
+    <span>对应：learning-path §2.1 自测 2</span>
+    <span>仓库落点：durability.md §1.1、V-10、SC-04（M0 vfs）</span>
+  </div>
+</header>
+
+<main>
+
+<div class="box win">
+  <span class="label">本课收获</span>
+  给出一个同步调用和平台（Linux / macOS），你能说出它返回时数据<strong>最多到了哪一层</strong>、断电后可能丢什么。
+  M0 的 os 版 vfs 就照这张对应表实现 <code>Sync</code> / <code>SyncData</code>，你读那段代码时会用到本课的每一条。
+</div>
+
+<h2>0. 学习清单</h2>
+
+<h3>要读的材料</h3>
+<div class="table-wrap">
+<table class="reading">
+  <thead><tr><th>类型</th><th>材料与位置</th><th>时长</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>必读</td>
+      <td>《操作系统导论》<strong>第 37 章 磁盘驱动器 · §37.3 简单的磁盘驱动器</strong>：只读本节最后两段，从"任何现代磁盘驱动器都有一个重要组成部分，即它的缓存"读到本节结束。<br>
+        《操作系统导论》<strong>第 42 章 · §42.3 解决方案 2：日志（或预写日志）</strong>：只读其中的灰框<strong>"补充：强制写入磁盘"</strong>。<br>
+        <span class="note">没带书：<a href="https://pages.cs.wisc.edu/~remzi/OSTEP/Chinese/37.pdf">37.pdf</a>、<a href="https://pages.cs.wisc.edu/~remzi/OSTEP/Chinese/42.pdf">42.pdf</a>（作者网站中文版）。</span></td>
+      <td>10 分钟</td>
+    </tr>
+    <tr>
+      <td>必读</td>
+      <td>（英文）Apple <a href="https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html">fsync(2)</a>：只读 <strong>DESCRIPTION</strong> 一节（4 段）。<br>
+        （英文）Linux <a href="https://man7.org/linux/man-pages/man2/fsync.2.html">fsync(2)</a>：只读 <strong>DESCRIPTION</strong> 一节（4 段）。<br>
+        <span class="note">两份放在一起读，找"同一个 fsync，两边承诺有什么不同"。</span></td>
+      <td>10 分钟</td>
+    </tr>
+    <tr>
+      <td>源码</td>
+      <td>只看指定行：<br>
+        · Go：<code>$(go env GOROOT)/src/internal/poll/fd_fsync_darwin.go</code> 第 13–31 行（darwin 上的 <code>Fsync</code>）<br>
+        · <code>.autoresearch/third_party/leveldb/util/env_posix.cc</code> 第 397–418 行（<code>SyncFd</code>）<br>
+        · <code>.autoresearch/third_party/pebble/vfs/default_linux.go</code> 第 73–75 行（<code>SyncData</code>）</td>
+      <td>10 分钟</td>
+    </tr>
+    <tr>
+      <td>选读</td>
+      <td>（英文）SQLite <a href="https://www.sqlite.org/pragma.html#pragma_fullfsync">PRAGMA fullfsync</a>：只有一段，看默认值。<br>
+        （英文）Linux <a href="https://man7.org/linux/man-pages/man2/open.2.html">open(2)</a>：只读 <strong>O_DIRECT</strong> 标志的第一段。</td>
+      <td>5 分钟</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+
+<h3>按顺序完成（勾选会保存在本机浏览器）</h3>
+<ol class="checklist" data-key="0002">
+  <li><label><input type="checkbox"><strong>上节回顾</strong>（5 分钟）：先做下面"上节回顾"的两道题，不许回翻第 1 课；再读第 1 课作业第 3 题的核对。</label></li>
+  <li><label><input type="checkbox"><strong>预览</strong>（3 分钟）：扫一遍本页第 1–5 节的小标题和那张四层图。</label></li>
+  <li><label><input type="checkbox"><strong>读《操作系统导论》</strong>（10 分钟）：§37.3 最后两段 + §42.3 的"补充：强制写入磁盘"。找两句话划线：</label>
+    <span class="ref">① "前者被称为后写（write back）缓存（有时称为立即报告）"；② "一些磁盘制造商显然忽略了写屏障请求"。</span></li>
+  <li><label><input type="checkbox"><strong>读两份 man page</strong>（10 分钟）：各找一句话抄下来：</label>
+    <span class="ref">Linux："This includes writing through or flushing a disk cache if present."<br>Apple："the drive itself may not physically write the data to the platters for quite some time"。</span></li>
+  <li><label><input type="checkbox"><strong>回到本页细读</strong>（10 分钟）：第 1–5 节，把抄下的句子和四层图对上。</label></li>
+  <li><label><input type="checkbox"><strong>读源码</strong>（10 分钟）：三处代码每处只回答一个问题：<em>它在什么条件下退回到更弱的同步调用？</em></label></li>
+  <li><label><input type="checkbox"><strong>合上书做判定</strong>（5 分钟）：第 7 节 8 个场景，判断断电后数据在不在。</label></li>
+  <li><label><input type="checkbox"><strong>做测验</strong>（5 分钟）：第 8 节 5 道题，记下首次作答得分。</label></li>
+  <li><label><input type="checkbox"><strong>默写</strong>（5 分钟）：第 8 节的文本框里写自测问题 2 的答案，再展开对照、补漏。</label></li>
+  <li><label><input type="checkbox"><strong>做作业</strong>（10 分钟）：页面底部"带回仓库"的三道题。M0 计划会用到你的答案。</label></li>
+  <li><label><input type="checkbox"><strong>发给我</strong>：两处得分 + 默写 + 作业答案 + 没弄懂的地方。顺便把第 1 课的得分和作业也一起发来（上次没收到）。</label></li>
+</ol>
+
+<h2>上节回顾</h2>
+<p>间隔一周再回忆，比刚学完时回忆更能留住。先答，再往下读。</p>
+
+<div class="quiz" data-answer="c">
+  <p class="q">R1. 原子替换协议 <code>write(tmp) → fsync(tmp) → rename → fsync(dir)</code> 中，<code>rename</code> 返回后、<code>fsync(dir)</code> 完成前断电，重启后看到？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">一定是新版本内容</button>
+    <button class="opt" data-k="b">新旧内容混在一起</button>
+    <button class="opt" data-k="c">旧版新版都算合法</button>
+    <button class="opt" data-k="d">文件名会彻底消失</button>
+  </div>
+  <p class="why" hidden>rename 在内核里已切换、对崩溃原子，但切换本身还没持久。旧、新都合法，只是这时还不能对外说"已切换"。</p>
+</div>
+
+<div class="quiz" data-answer="a">
+  <p class="q">R2. 新建文件 f 并 <code>fsync(f)</code> 成功。<code>f</code> 这个<strong>名字</strong>保存在哪里、要靠什么持久？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">父目录；fsync 目录</button>
+    <button class="opt" data-k="b">f 的 inode；无需做</button>
+    <button class="opt" data-k="c">页缓存；再 fsync f</button>
+    <button class="opt" data-k="d">超级块；调用 sync</button>
+  </div>
+  <p class="why" hidden>名字是父目录的内容。Linux fsync(2) 原文也写了："Calling fsync() does not necessarily ensure that the entry in the directory containing the file has also reached disk."</p>
+</div>
+
+<details class="recall">
+  <summary>第 1 课作业第 3 题：LevelDB 的 <code>SetCurrentFile</code> 在 rename 后没有 fsync 目录，窗口和兜底是什么？（核对）</summary>
+  <p><strong>确认</strong>：<code>leveldb/db/filename.cc:123-139</code> 只有"写 tmp 并 Sync → <code>RenameFile</code>"，之后没有目录同步。</p>
+  <p><strong>窗口</strong>：rename 返回后到下一次目录 fsync 之前断电，重启可能看到旧的 <code>CURRENT</code>，指向旧 MANIFEST。</p>
+  <p><strong>兜底</strong>：下一次写 MANIFEST 时，<code>Sync()</code> 会先调 <code>SyncDirIfManifest()</code>（<code>util/env_posix.cc:340</code>、<code>:375</code>）。
+  对目录 fsync 会把此前<strong>所有</strong>已完成的目录改动一起持久，包括那次 rename。所以窗口一直开到下一次 VersionEdit（下一次刷盘或合并）为止。</p>
+  <p><strong>留给第 6 课</strong>：窗口内旧 MANIFEST 是否已被删掉？"删除"和"改名"这两个目录操作，崩溃后会不会只生效一个？这正是 Pillai 那张表研究的问题。CairnKV 规格的回答是"任意子集生效"（durability.md §1.2），所以它的标记文件协议在每一步之后都 fsync 目录。</p>
+</details>
+
+<h2>1. 第四层楼：磁盘自己的写缓存</h2>
+
+<p>第 1 课的三层图里，"持久介质"那一层其实压扁了两层。磁盘（HDD 和 SSD 都是）内部有一块自己的 DRAM 缓存，断电同样会丢：</p>
+
+<div class="stack">
+  <div class="layer"><b>应用缓冲</b><span>例如 <code>bufio.Writer</code>。进程崩溃就丢。</span></div>
+  <div class="arrow">↓ write() 返回</div>
+  <div class="layer"><b>内核页缓存</b><span>进程崩溃不丢，断电或内核崩溃会丢。</span></div>
+  <div class="arrow">↓ macOS 的 fsync(2) 返回时，最多保证到下面这一层</div>
+  <div class="layer"><b>设备写缓存</b><span>磁盘里的 DRAM。断电会丢，<strong>还可能乱序落到介质</strong>。</span></div>
+  <div class="arrow">↓ 刷新缓存的命令：Linux 的 fsync 会发；macOS 要用 F_FULLFSYNC</div>
+  <div class="layer"><b>持久介质</b><span>盘片或闪存。断电后仍在（前提是盘如实执行刷新命令）。</span></div>
+</div>
+
+<p>磁盘为什么要先回报完成？因为快。《操作系统导论》把这叫<strong>后写缓存</strong>：数据放进盘的内存就回报"写完了"。</p>
+
+<blockquote>
+  前者被称为后写（write back）缓存（有时称为立即报告，immediate reporting），后者则称为直写（write through）。后写缓存有时会使驱动器看起来"更快"，但可能有危险。如果文件系统或应用程序要求将数据按特定顺序写入磁盘以保证正确性，后写缓存可能会导致问题。
+  <cite>——《操作系统导论》§37.3 简单的磁盘驱动器</cite>
+</blockquote>
+
+<p>危险有两种：<strong>丢</strong>（回报了完成，其实还在缓存里）和<strong>乱序</strong>（后写的先到介质）。第 42 章的补充框还说了一件更糟的事：有的磁盘为了跑分好看，连"刷新 / 屏障"请求都会忽略。</p>
+<span class="side">《操作系统导论》§42.3 "补充：强制写入磁盘"：<em>"一些磁盘制造商显然忽略了写屏障请求，从而使磁盘看起来运行速度更快"</em>。所以本课所有"一定在"都带着前提：硬件如实执行刷新命令。软件对此无能为力。</span>
+
+<h2>2. 同一个 fsync，两份承诺</h2>
+
+<p>"fsync 要不要让盘刷缓存"，POSIX 没有说死，各平台自己定。两份 man page 并排读：</p>
+
+<blockquote>
+  This includes writing through or flushing a disk cache if present. The call blocks until the device reports that the transfer has completed.
+  <cite>——Linux fsync(2)，DESCRIPTION 第 1 段（会刷盘的缓存）</cite>
+</blockquote>
+
+<blockquote>
+  Note that while fsync() will flush all data from the host to the drive (i.e. the "permanent storage device"), the drive itself may not physically write the data to the platters for quite some time and it may be written in an out-of-order sequence. … This is not a theoretical edge case.
+  <cite>——Apple fsync(2)，DESCRIPTION 第 2–4 段（只交给盘，不管盘的缓存）</cite>
+</blockquote>
+
+<p>Apple 给的解决办法是 <code>fcntl(fd, F_FULLFSYNC)</code>。它的定义是：先做 fsync 做的事，<strong>再要求盘把缓存全部刷到介质</strong>。</p>
+<span class="side">Apple <a href="https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fcntl.2.html">fcntl(2)</a>：<em>"Does the same thing as fsync(2) then asks the drive to flush all buffered data to the permanent storage device … The operation may take quite a while to complete."</em></span>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>调用</th><th>返回时最多到</th><th>断电后</th></tr></thead>
+  <tbody>
+    <tr><td>Linux <code>fsync</code></td><td>持久介质</td><td>在（盘不撒谎的前提下）</td></tr>
+    <tr><td>macOS <code>fsync(2)</code></td><td>设备写缓存</td><td>可能全丢、部分丢，或后写的在而先写的丢</td></tr>
+    <tr><td>macOS <code>F_FULLFSYNC</code></td><td>持久介质</td><td>在（同样的前提）</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>代价：慢一个数量级</h3>
+<p>本仓库在你的 Mac 上实测过"追加 4 KiB + fsync"的 p50：宿主 APFS 走 <code>F_FULLFSYNC</code> 是 <strong>3.9 ms</strong>；Docker 容器卷里只要 <strong>0.49 ms</strong>，便宜约 8 倍。
+推断是 Linux VM 里的 fsync 没有一路刷到 Mac 的 SSD 介质。直接后果：<strong><code>just test-linux</code> 在容器里测出的同步开销会被明显低估</strong>，只能当开发期参考。</p>
+<span class="side">出处：<code>docs/spec-closure.md</code> 第 92 行（测量表）。"VM 没刷到介质"是推断，未核验。</span>
+
+<h3>别人怎么取舍</h3>
+<ul>
+  <li><strong>SQLite</strong>：<code>PRAGMA fullfsync</code> 默认<strong>关</strong>。也就是说 macOS 上的 SQLite 默认只做普通 fsync，拿持久性换速度。</li>
+  <li><strong>Apple 自己</strong>建议大多数 App 用 <code>F_BARRIERFSYNC</code>，只有"强烈要求持久"时才用 <code>F_FULLFSYNC</code>。屏障的定义只管<strong>先后</strong>：屏障前发出的写先于屏障后的写到达介质（《操作系统导论》§42.3 补充框）。它不承诺返回时数据已经落盘。</li>
+</ul>
+<span class="side">SQLite：<a href="https://www.sqlite.org/pragma.html#pragma_fullfsync">pragma.html#pragma_fullfsync</a>（"The default value of the fullfsync flag is off"）。Apple：<a href="https://developer.apple.com/documentation/xcode/reducing-disk-writes">Reducing disk writes</a>，其中还写着 F_FULLFSYNC 在 iOS 上也只是 best-effort。</span>
+<p>CairnKV 不能这样取舍：默认档 <code>SyncGroupCommit</code> 下，<code>Set</code> 返回 nil 就意味着这次写入扛得过系统崩溃（durability.md §2.1 的 AP-1）。只管先后的屏障兑现不了这句话，所以 darwin 上必须走 <code>F_FULLFSYNC</code>。</p>
+
+<h2>3. Go 替你做了什么（自测 2）</h2>
+
+<p>好消息：在 Go 里调用 <code>os.File.Sync()</code>，darwin 上就已经是 <code>F_FULLFSYNC</code>，自 Go 1.12 起如此（<a href="https://github.com/golang/go/issues/26650">golang/go#26650</a>）。你本机的 Go 1.27.3 源码：</p>
+
+<pre><code>// Fsync invokes SYS_FCNTL with SYS_FULLFSYNC because
+// on OS X, SYS_FSYNC doesn't fully flush contents to disk.
+func (fd *FD) Fsync() error {
+	...
+	return ignoringEINTR(func() error {
+		_, err := unix.Fcntl(fd.Sysfd, syscall.F_FULLFSYNC, 0)
+
+		// There are scenarios such as SMB mounts where fcntl will fail
+		// with ENOTSUP. In those cases fallback to fsync.
+		// See #64215
+		if err != nil &amp;&amp; errors.Is(err, syscall.ENOTSUP) {
+			err = syscall.Fsync(fd.Sysfd)
+		}
+		return err
+	})
+}</code></pre>
+<span class="side"><code>internal/poll/fd_fsync_darwin.go:13-31</code>（go1.27.3）。<code>os.File.Sync</code> 只是它的薄包装：<code>os/file_posix.go:163</code>。Linux 上同名函数就是一句 <code>syscall.Fsync</code>（<code>fd_fsync_posix.go</code>）。</span>
+
+<p>自测 2 的两问，答案都在这段代码里：</p>
+<ul>
+  <li><strong>什么时候回退</strong>：只在 <code>fcntl</code> 返回 <code>ENOTSUP</code>（文件系统不支持这个命令）时，例如 SMB 网络挂载（<a href="https://github.com/golang/go/issues/64215">#64215</a>）。被信号打断（EINTR）不算，<code>ignoringEINTR</code> 会重试；<code>EIO</code> 等真错误也不回退，照样返回给调用方。</li>
+  <li><strong>回退后语义怎么变</strong>：退回普通 <code>fsync(2)</code> 的承诺：交给"下一层"就返回，不再要求刷设备缓存。在网络挂载上，"下一层"是服务器，是否真落盘由服务器决定（#64215 的报告者用 samba 日志确认 fsync 请求确实发到了服务器）。</li>
+</ul>
+
+<h3>对照 LevelDB：回退条件更宽</h3>
+<pre><code>#if HAVE_FULLFSYNC
+    if (::fcntl(fd, F_FULLFSYNC) == 0) {
+      return Status::OK();
+    }
+#endif
+#if HAVE_FDATASYNC
+    bool sync_success = ::fdatasync(fd) == 0;
+#else
+    bool sync_success = ::fsync(fd) == 0;
+#endif</code></pre>
+<span class="side"><code>leveldb/util/env_posix.cc:397-418 @ 7ee830d</code>。</span>
+<p>LevelDB 只要 <code>F_FULLFSYNC</code> 没返回 0，<strong>不管什么原因</strong>都改用 fdatasync / fsync 再试一次。留一个问题给第 3 课：
+如果 <code>F_FULLFSYNC</code> 失败的原因是 <code>EIO</code>（回写出错），随后的 fsync 却返回 0，LevelDB 就会报告成功。这和 <code>durability.md</code> §1 里那句"<em>之后再同步成功，也不能证明数据已持久</em>"矛盾吗？</p>
+
+<p>CairnKV 用 Go 的行为：只在不支持时回退（durability.md §7 目录 fsync 清单："darwin：调用 <code>F_FULLFSYNC</code>，不支持时回退到 <code>fsync</code>"）。这个回退依赖 Go 运行时，没在 vfs 层验证过，所以被登记为风险 <strong>V-10</strong>。</p>
+
+<h2>4. fdatasync 省掉了什么</h2>
+
+<blockquote>
+  fdatasync() is similar to fsync(), but does not flush modified metadata unless that metadata is needed in order to allow a subsequent data retrieval to be correctly handled. For example, changes to st_atime or st_mtime … do not require flushing … On the other hand, a change to the file size (st_size …), would require a metadata flush.
+  <cite>——Linux fsync(2)，DESCRIPTION 第 3 段</cite>
+</blockquote>
+
+<p>规则只有一条：<strong>读回数据用得着的元数据要刷，用不着的可以不刷</strong>。访问时间、修改时间用不着；文件大小用得着，因为不知道大小就读不到末尾那段新数据。</p>
+
+<p>推论（按定义推出，还没在本仓库测过）：WAL 是<strong>追加</strong>写，每次追加都改大小，所以 fdatasync 对它照样要刷大小，省下的主要是 mtime 这一类。
+fdatasync 省得多的场景，是覆写<strong>已经分配好、大小不变</strong>的区域。</p>
+
+<p>CairnKV 的规格把这个承诺原样写进了 <code>SyncData</code>："全部数据已持久，读回这些数据所需的元数据（大小）也已持久。Linux 为 <code>fdatasync</code>；其他平台等同 <code>Sync</code>。"Pebble 的 Linux 实现也是一行 <code>unix.Fdatasync</code>。</p>
+<span class="side"><code>docs/durability.md</code> §1.1；<code>pebble/vfs/default_linux.go:73-75 @ e0818dd</code>；bbolt 同样在 Linux 上用 fdatasync：<code>bbolt/bolt_linux.go:8</code>。</span>
+
+<h2>5. O_DIRECT 不管持久</h2>
+
+<blockquote>
+  Try to minimize cache effects of the I/O to and from this file. … useful in special situations, such as when applications do their own caching. … The O_DIRECT flag on its own makes an effort to transfer data synchronously, but does not give the guarantees of the O_SYNC flag that data and necessary metadata are transferred.
+  <cite>——Linux open(2)，O_DIRECT</cite>
+</blockquote>
+
+<p>对照四层图：O_DIRECT 绕开的是<strong>第二层（页缓存）</strong>，数据从用户缓冲直接送往设备。它不管第三层（设备写缓存），也不管元数据。所以用了 O_DIRECT，<strong>照样要 fsync / fdatasync</strong> 才算持久。</p>
+<p>数据库用它，是为了<strong>自己管缓存</strong>：页缓存和引擎自己的块缓存会把同一份数据缓存两遍。代价是对齐要求（缓冲区地址、长度、偏移通常要按块对齐）。CairnKV 第一期不用 O_DIRECT。WAL 块大小定成 32 KiB，正好为将来的对齐留了余地。</p>
+<span class="side">对齐要求见 open(2) NOTES 的 O_DIRECT 一节。WAL 块对齐：<code>docs/research/DELIVERABLE-02-design-decisions.md</code> 第 199 行。</span>
+
+<h2>6. 在 CairnKV 里：M0 vfs 照这张表写</h2>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>vfs 原语</th><th>成功返回后保证</th><th>Linux</th><th>darwin</th></tr></thead>
+  <tbody>
+    <tr><td><code>File.Sync()</code></td><td>全部数据与元数据（含大小）已持久</td><td><code>fsync</code></td><td><code>F_FULLFSYNC</code>，<code>ENOTSUP</code> 时回退 <code>fsync</code></td></tr>
+    <tr><td><code>File.SyncData()</code></td><td>全部数据 + 读回所需的元数据（大小）已持久</td><td><code>fdatasync</code></td><td>等同 <code>Sync</code></td></tr>
+    <tr><td><code>File.SyncTo(n)</code></td><td><strong>无任何保证</strong>，只提示内核开始回写</td><td><code>sync_file_range(WRITE)</code></td><td>空操作</td></tr>
+    <tr><td><code>OpenDir(d)</code> + <code>Sync()</code></td><td>d 中此前的创建、删除、改名已持久</td><td>只读打开目录 + <code>fsync</code></td><td>同 <code>Sync</code></td></tr>
+  </tbody>
+</table>
+</div>
+<span class="side">表的前两列逐字来自 <code>docs/durability.md</code> §1.1；平台列来自同节和 §7。接口清单见 <code>docs/spec-closure.md</code> SC-04。</span>
+
+<p>两处在读 M0 代码时要特别留意：</p>
+<ul>
+  <li><strong>os 版 vfs 的 <code>Sync</code> 不自己写 <code>F_FULLFSYNC</code></strong>，直接用 <code>os.File.Sync</code>，因为 Go 已经做了（第 3 节）。研究阶段起初假设要自己实现，读了 Go 源码后推翻了（D01 §6.2.4）。</li>
+  <li><strong>内存版 vfs 只建模"已同步 / 未同步"两态</strong>：崩溃时，未同步的字节和目录项按 durability.md §1.2 的规则取值。设备缓存、页缓存这些层在内存 vfs 里不存在。它模拟的是"同步调用的<em>承诺</em>"，而不是硬件。</li>
+</ul>
+
+<h2>7. 动手：断电后在不在</h2>
+<p>前提：硬件如实执行刷新命令。不要回翻，凭本课内容判断。每条答完会给出理由。</p>
+
+<div class="classify" data-options='["断电后一定在","断电后可能丢"]'>
+  <div class="item" data-answer="0" data-why="Linux 的 fsync 会刷设备缓存（fsync(2)：「writing through or flushing a disk cache」），返回时已到介质。">Linux ext4 本地盘：<code>write</code> 4 KiB 后 <code>fsync</code> 返回 0。这 4 KiB 数据：</div>
+  <div class="item" data-answer="1" data-why="macOS 的 fsync(2) 只把数据交给盘，盘可能还压在自己的缓存里，甚至乱序写到介质。">macOS APFS：C 程序直接调 <code>fsync(2)</code> 并返回 0。这批数据：</div>
+  <div class="item" data-answer="0" data-why="Go 的 os.File.Sync 在 darwin 上是 F_FULLFSYNC；本地 APFS 支持它，不会走回退分支。">macOS APFS：Go 程序 <code>f.Sync()</code> 返回 nil。这批数据：</div>
+  <div class="item" data-answer="1" data-why="O_DIRECT 只绕开页缓存，不刷设备缓存也不管元数据（open(2)：「does not give the guarantees of the O_SYNC flag」）。">Linux：用 <code>O_DIRECT</code> 打开文件，<code>write</code> 返回成功，之后没有任何 fsync。这批数据：</div>
+  <div class="item" data-answer="0" data-why="文件大小是读回新数据所需的元数据，fdatasync 必须一起刷（fsync(2) 第 3 段）。">Linux：在文件末尾追加 4 KiB，<code>fdatasync</code> 返回 0。重启后读文件末尾这 4 KiB：</div>
+  <div class="item" data-answer="1" data-why="mtime 不影响读回数据，fdatasync 可以不刷它。CairnKV 不依赖 mtime，正因为如此。">Linux：同上，<code>fdatasync</code> 返回 0。重启后文件的<strong>修改时间（mtime）</strong>是新值：</div>
+  <div class="item" data-answer="1" data-why="屏障只承诺先后：屏障前的写先于屏障后的写到达介质（《操作系统导论》§42.3 补充框）。它不承诺返回时已落盘。">macOS：用 <code>F_BARRIERFSYNC</code> 代替 <code>F_FULLFSYNC</code>，返回后立刻断电。这次写入：</div>
+  <div class="item" data-answer="1" data-why="第 1 课：fsync(f) 不保证父目录里的目录项已持久。没有 fsync 目录，整个文件可能不见。">Linux：新建文件 f，<code>write</code> + <code>fsync(f)</code> 都返回 0，没有 fsync 目录。重启后 f 的内容：</div>
+</div>
+
+<h2>8. 检验</h2>
+
+<p class="quiz-score"></p>
+
+<div class="quiz" data-answer="b">
+  <p class="q">Q1. macOS 上 <code>fsync(2)</code> 返回成功，数据<strong>最多</strong>保证到了哪一层？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">应用的用户态缓冲</button>
+    <button class="opt" data-k="b">磁盘自己的写缓存</button>
+    <button class="opt" data-k="c">介质上的持久扇区</button>
+    <button class="opt" data-k="d">内核里的页缓存区</button>
+  </div>
+  <p class="why" hidden>Apple fsync(2)："flush all data from the host to the drive"，但盘可能很久之后才写到介质，而且可能乱序。要到介质得用 F_FULLFSYNC。</p>
+</div>
+
+<div class="quiz" data-answer="d">
+  <p class="q">Q2. Go 的 <code>os.File.Sync</code> 在 darwin 上什么时候会退回普通 <code>fsync</code>？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">文件大小超过阈值</button>
+    <button class="opt" data-k="b">调用被信号打断了</button>
+    <button class="opt" data-k="c">磁盘写缓存已满了</button>
+    <button class="opt" data-k="d">fcntl 报 ENOTSUP</button>
+  </div>
+  <p class="why" hidden>只有 ENOTSUP（例如 SMB 挂载）才回退。EINTR 由 ignoringEINTR 重试，不回退；其他错误直接返回。</p>
+</div>
+
+<div class="quiz" data-answer="a">
+  <p class="q">Q3. <code>fsync</code> 会刷、而 <code>fdatasync</code> 可以<strong>不刷</strong>的是哪一项？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">文件的修改时间</button>
+    <button class="opt" data-k="b">文件的新增长度</button>
+    <button class="opt" data-k="c">新写入的数据块</button>
+    <button class="opt" data-k="d">父目录里的名字</button>
+  </div>
+  <p class="why" hidden>mtime 读数据用不着，可以不刷；大小用得着，必须刷。父目录里的名字两者都不刷，要单独 fsync 目录。</p>
+</div>
+
+<div class="quiz" data-answer="c">
+  <p class="q">Q4. <code>O_DIRECT</code> 绕开的是四层图里的哪一层？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">设备里的写缓存</button>
+    <button class="opt" data-k="b">应用的用户缓冲</button>
+    <button class="opt" data-k="c">内核里的页缓存</button>
+    <button class="opt" data-k="d">文件的元数据块</button>
+  </div>
+  <p class="why" hidden>O_DIRECT 让 I/O 直接在用户缓冲和设备之间进行，绕开页缓存。设备缓存还在，元数据也不保证，所以照样要 fsync。</p>
+</div>
+
+<div class="quiz" data-answer="b">
+  <p class="q">Q5. SQLite 在 macOS 上默认不开 <code>fullfsync</code>。CairnKV 若照搬这个默认，破坏的是？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">写入的吞吐能力</button>
+    <button class="opt" data-k="b">已确认写入持久</button>
+    <button class="opt" data-k="c">日志记录的校验</button>
+    <button class="opt" data-k="d">改名操作原子性</button>
+  </div>
+  <p class="why" hidden>普通 fsync 返回时数据可能还在盘的缓存里。这时向调用方确认 Set，断电后就丢了"已确认"的写，违反 AP-1。</p>
+</div>
+
+<h3>回忆：用自己的话回答自测问题 2</h3>
+<p>先写，再展开对照。</p>
+<textarea class="scratch" placeholder="darwin 上 os.File.Sync 会走 F_FULLFSYNC；它的回退分支在什么情况下触发，回退后语义有什么变化？"></textarea>
+<details class="recall">
+  <summary>展开参考答案</summary>
+  <p>macOS 的 <code>fsync(2)</code> 只把数据交给磁盘，不要求磁盘刷自己的写缓存，断电可能丢或乱序。所以 Go 自 1.12 起让 <code>os.File.Sync</code> 在 darwin 上调用 <code>fcntl(F_FULLFSYNC)</code>：先 fsync，再要求盘把缓存刷到介质。</p>
+  <p><strong>触发</strong>：<code>fcntl</code> 返回 <code>ENOTSUP</code>，即这个文件系统不支持 F_FULLFSYNC，典型是 SMB 等网络挂载（#64215）。EINTR 会被重试，其他错误原样返回，都不触发回退。</p>
+  <p><strong>语义变化</strong>：退化为普通 <code>fsync(2)</code>：只保证交给了下一层（本地盘的缓存，或网络挂载的服务器），不再保证到达持久介质。调用方拿到的仍是 nil，<strong>看不出发生了降级</strong>。这正是 V-10 把它列为风险的原因。</p>
+</details>
+
+<div class="box homework">
+  <span class="label">带回仓库（约 10 分钟，M0 计划时一起看）</span>
+  <ol>
+    <li>不看第 6 节，默写 os 版 vfs 的对应表：<code>Sync</code>、<code>SyncData</code>、目录 <code>Sync</code> 在 Linux 和 darwin 上各调用什么。每格注明依据（Go 源码行，或 durability.md 条目）。</li>
+    <li>内存版 vfs 要区分"已同步 / 未同步"。<code>Sync</code> 和 <code>SyncData</code> 在内存实现里需要表现得不一样吗？用 durability.md §1.1 两行承诺的<strong>差别</strong>来论证。</li>
+    <li>V-10 说回退分支"未在 vfs 层验证"。用户态程序能不能测出"数据真到了介质"？如果测不出，平台测试能测什么？猜一个答案就行。</li>
+  </ol>
+</div>
+
+<h2>主读材料</h2>
+<p><strong>（英文）Apple <a href="https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/fsync.2.html">fsync(2)</a> 的 DESCRIPTION 一节</strong>，4 段、5 分钟。本课的核心论断都出自这 4 段。
+读完再对照 Linux <a href="https://man7.org/linux/man-pages/man2/fsync.2.html">fsync(2)</a> 的同一节，差别一目了然。</p>
+<p>书里的对应位置：《操作系统导论》§37.3 简单的磁盘驱动器（最后两段，后写缓存）和 §42.3 的"补充：强制写入磁盘"（写屏障）。</p>
+
+<div class="ask">
+  <strong>有不清楚的地方，直接问我。</strong>比如"NVMe 盘有掉电保护电容的话，F_FULLFSYNC 还慢吗？"、"ext4 的 <code>barrier=0</code> 挂载选项是干什么的？"、
+  "Docker Desktop 里的 fsync 到底刷到了哪？"。问题越具体，下一课越贴合你。
+</div>
+
+</main>
+
+<footer class="lesson">
+  <span><a href="../index.html">课程地图</a> · <a href="../reference/durability-cheatsheet.html">速查：持久化</a> · <a href="0001-durability-chain-and-atomic-rename.html">← 第 1 课</a></span>
+  <span>下一课：fsync 失败之后：fsyncgate 与毒化（V-04）→</span>
+</footer>
+
+<script src="../assets/quiz.js"></script>
+<script src="../assets/classify.js"></script>
+<script src="../assets/checklist.js"></script>

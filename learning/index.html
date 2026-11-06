@@ -15,7 +15,7 @@
 <h2>A · 存储与文件系统（M0–M1 之前）</h2>
 <ol>
   <li><a href="lessons/0001-durability-chain-and-atomic-rename.html">一次写入何时才算"落地"</a>：write / fsync / rename / 目录 fsync</li>
-  <li>fsync 到底刷到哪：macOS <code>F_FULLFSYNC</code>、<code>fdatasync</code>、<code>O_DIRECT</code>（自测 2）</li>
+  <li><a href="lessons/0002-where-fsync-flushes-to.html">fsync 到底刷到哪</a>：macOS <code>F_FULLFSYNC</code>、<code>fdatasync</code>、<code>O_DIRECT</code>（自测 2）</li>
   <li>fsync 失败之后：fsyncgate 与毒化状态机（V-04）</li>
   <li>半截写：扇区原子性、torn write 与 CRC（自测 4）</li>
   <li>mmap 的代价，以及为什么第一期不用（自测 3、5）</li>
