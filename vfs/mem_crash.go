@@ -16,7 +16,7 @@ const (
 	OpSync                       // 文件 Sync
 	OpSyncData                   // 文件 SyncData
 	OpSyncTo                     // SyncTo：Length 有效；不改变持久状态
-	OpSyncDir                    // 目录 Sync（OpenDir 句柄的 Sync / SyncData）
+	OpSyncDir                    // 目录 Sync（OpenDir 句柄的 Sync）
 	OpMkdir                      // MkdirAll 新建的一级目录
 	OpRemove                     // Remove
 	OpRename                     // Rename：NewPath 有效
@@ -113,7 +113,7 @@ func (m *MemFS) CrashClone(mode CrashMode) *MemFS {
 // cloneDurable 只沿持久的目录项复制，并把每个文件的内容取为它的持久内容。
 // 结果中一切都是「已同步」的：再崩溃一次也不会丢东西。
 //
-// 这里体现了两条规则：
+// 其中有两条规则：
 //   - 节点只有出现在父目录的 durableChildren 里才会留下。数据已 fsync、目录项没同步的文件会消失；
 //     新建目录所在的父目录没同步，整棵子树都会消失（DU D0）。
 //   - 留下的文件只有 durable 内容。目录项同步了、数据没 fsync 的文件，长度为 0。

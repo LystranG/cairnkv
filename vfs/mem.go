@@ -15,8 +15,8 @@ import (
 	"time"
 )
 
-// MemFS 是内存文件系统。它和 os 实现通过同一套一致性测试，此外还回答一个问题：
-// 「此刻如果掉电，磁盘上会剩下什么？」——规则全部来自 docs/durability.md §1.2：
+// MemFS 是内存文件系统，和 os 实现通过同一套一致性测试。它另外记录了此刻掉电后磁盘上会剩下什么，
+// 规则都来自 docs/durability.md §1.2：
 //
 //   - 文件内容属于节点（inode），名字属于目录。节点有两份内容：data 是进程此刻读到的，
 //     durable 是最近一次 Sync / SyncData 成功时的内容。
@@ -63,7 +63,7 @@ func NewMem() *MemFS {
 	return &MemFS{root: newDirNode(), locks: map[*memNode]bool{}}
 }
 
-// 内存实现自己的错误。与 os 实现的错误文字不同，但不存在一律可以用 errors.Is(err, fs.ErrNotExist) 判断。
+// 内存实现自己的错误。错误文字与 os 实现不同，但「不存在」类错误都可以用 errors.Is(err, fs.ErrNotExist) 判断。
 var (
 	errNotDir         = errors.New("not a directory")
 	errIsDir          = errors.New("is a directory")
@@ -511,7 +511,7 @@ func (f *memFile) sync(kind OpKind) error {
 	return nil
 }
 
-// SyncTo 见 File.SyncTo：只记入轨迹，不改变持久状态——它本来就不提供任何保证。
+// SyncTo 见 File.SyncTo：只记入轨迹，不改变持久状态，因为 SyncTo 本来就不提供任何保证。
 func (f *memFile) SyncTo(length int64) error {
 	f.fs.mu.Lock()
 	defer f.fs.mu.Unlock()

@@ -12,7 +12,7 @@ func TestBytewiseExamples(t *testing.T) {
 		t.Errorf("Name() = %q", c.Name())
 	}
 	separators := []struct{ a, b, want string }{
-		{"abc1xyz", "abc3", "abc2"},          // LevelDB 的经典例子：第一处不同的字节加一并截断
+		{"abc1xyz", "abc3", "abc2"},          // 第一处不同的字节加一并截断
 		{"abc", "abd", "abc"},                // a[i] + 1 == b[i]：无法缩短
 		{"abc", "abcd", "abc"},               // a 是 b 的前缀
 		{"", "a", ""},                        // 空键是任何键的前缀
