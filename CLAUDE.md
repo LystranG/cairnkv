@@ -83,6 +83,7 @@ CairnKV 是用 Go 实现的嵌入式 LSM-Tree 键值引擎，模块路径为 `gi
 - 依赖方向（草案 §6.2）：`internal/*` 不得引用 `server`、`client`、`proto`、`cmd`；`vfs` 不得引用 `internal/*`。
 - 不引入非必要的依赖。目前已批准的只有 `github.com/klauspost/compress`。
 - 测试中落盘的数据放在临时目录或 Docker 容器卷中，**不要放在 macOS 目录的绑定挂载上**。
+- 中文注释遵从 `/humanizer-zh` 的约束。写完或改完注释后按它检查一遍：去掉铺垫、拔高和套话，不替代码编造它没有做到的保证，保留「为什么」、限定条件和规格编号。
 
 ## 6. 命令与验证
 
@@ -90,3 +91,4 @@ CairnKV 是用 Go 实现的嵌入式 LSM-Tree 键值引擎，模块路径为 `gi
 - 不要宣称自己没有实际运行过的检查已经通过。
 - 写代码之前，需要作者明确授权开始该里程碑或模块；先给出计划，等作者确认。
 - 提交与推送遵循全局规则：提交前确认，推送前征得同意。仓库已公开在 https://github.com/LystranG/cairnkv ，推送前仍须作者同意。
+- commit 信息用英文，沿用 Conventional Commits 前缀（`feat:`、`docs:` 等），并遵从 `/humanizer`（英文版）的约束：不用 em dash，不写「not X but Y」式对比和收尾空话，不夸大改动的作用，只写这次提交实际做了什么。
