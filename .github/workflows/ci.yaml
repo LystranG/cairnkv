@@ -1,0 +1,23 @@
+# GitHub Actions 门禁：在 Linux 与 macOS 上各跑一遍 `just ci`（SC-17）。
+# 本地的 `just ci` 是每天真正在跑的门禁；本文件在仓库推送后生效。
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: extractions/setup-just@v2
+      - run: just ci

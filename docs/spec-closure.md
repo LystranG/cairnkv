@@ -156,6 +156,17 @@
 - 「拒绝在含有未知文件的目录上初始化」：会被 `.DS_Store` 一类的文件误伤。改为引擎只读写、只删除自己文件名模式的文件（FF §6）。
 - 「把 SSTable 写入器提前到 M1」：改为 SC-56 的过渡实现，不重排里程碑。
 
+### 2.5 M0 计划时补充的决议（SC-59 ~ SC-62，2026-11-06）
+
+写 M0 计划（`docs/plans/m0.md`）时补定。作者授权代为决定，计划确认时可以推翻。
+
+| # | 决定 | 理由 |
+|---|---|---|
+| SC-59 共享基础包 | 新增 `internal/base`，放 10 个哨兵错误、`CorruptionErrorf` 和 `Comparer` 接口及字节序实现；根包用变量重新导出错误，用类型别名 `type Comparer = base.Comparer` 导出比较器，`errors.Is` 内外都成立。`internal/keys` 只放内部键（M1） | 根包引用 `internal/engine`，而 `internal/wal`、`internal/sstable` 要返回 `ErrCorruption`、使用 `Comparer`；定义在根包会形成导入环。Pebble 同样把它们放在 `internal/base`（`pebble.Comparer = base.Comparer`） |
+| SC-60 vfs 细化 | ① `FS` 增加 `OpenReadWrite`：读写打开已存在的文件，不截断；② `Create` 为「不存在则创建、存在则截断」；③ 操作系统实现由 `vfs.Default()` 函数返回，不设包级变量；④ 内存实现只允许同目录 `Rename`；⑤ Linux 的 `SyncTo` 用 `syscall.Syscall6(SYS_SYNC_FILE_RANGE, …)` 直接调用；⑥ darwin、Linux 以外的平台能编译，`Lock` 返回「不支持」 | ① DU T4 要把已有 WAL 截断到 X，只读句柄做不到；② 未完成的初始化（SC-38）会再次创建 `MANIFEST-000001`，排他创建会让它失败；③ 遵守「不使用全局可变状态」；④ 跨目录改名要同步两个目录，单个操作的原子性在内存模型里无法表达，引擎也只做同目录改名（DU R12）；⑤ 不为一个系统调用引入 `golang.org/x/sys`；⑥ Windows 第一期不支持（DU §12），但不应让 `go vet` 在其他平台直接报编译错误 |
+| SC-61 Options 逐步加字段 | M0 的 `Options` 只有 `Comparer`、`VFS`、`SyncMode`、`MemTableSize` 和 `Tuning.MemTableCountLimit`；D03 §1.1 / §1.2 的其余字段在用到它们的里程碑加入，名字按 SC-05 冻结，`options.go` 末尾的注释列出清单。字段零值表示默认值。不设 `Logger`：告警统一走 `EventListener.Warning`（DU §3.4，M1 加入） | 读代码学原理时，没人用的字段只是噪音；加字段向后兼容。DU 已把告警定为 `EventListener.Warning`，再加 Logger 就有两条告警通道 |
+| SC-62 依赖检查 | SC-17 的依赖方向检查写成 `test/arch` 中的 Go 测试，随 `go test ./...` 运行：草案 §6.2 的禁止规则；`internal` 子包按层级表只能引用更低层，表里没有的新包直接失败；非标准库依赖只允许白名单（目前只有 `github.com/klauspost/compress`） | 不另写 shell 脚本；新包必须先归层才能通过门禁；白名单把「不引入非必要依赖」变成机械检查 |
+
 ---
 
 ## 3. 创新点
@@ -313,6 +324,9 @@
 | D03 M0-2 / SC-20 第一版中的 `ErrReadOnly` | SC-55 |
 | D03 M1-8「`readState` 用 RWMutex」等内存表切换细节 | DU §5（单一刷盘协程、versionMu） |
 | D03 §1.1 `MemTableSize` 无下限 | SC-53：64 KiB ≤ MemTableSize ≤ 1 GiB |
+| D03 M0-5「`Comparer` 放在 `internal/keys`」 | SC-59：`internal/base`，根包类型别名导出 |
+| D03 M0-6「`Logger` 接口」 | SC-61：不设 Logger，告警走 `EventListener.Warning` |
+| D03 M0-4「`Options` 两层结构」一次列全字段 | SC-61：按里程碑逐步加字段 |
 
 ---
 
@@ -348,7 +362,7 @@
 | 5 | 三路审阅与修订（§2.4） | 完成 |
 | 6 | 自检脚本：SC 编号、DU 编号唯一、跨文档章节引用 | 每次修订后运行 |
 
-下一步：M0。按本文件调整的要点如下，M0 的详细计划在开工前另给：
+下一步：M0。按本文件调整的要点如下，M0 的详细计划见 `docs/plans/m0.md`（新增决议 SC-59 ~ SC-62 见 §2.5）：
 
 - 模块路径 `github.com/LystranG/cairnkv`；
 - 加入 `LICENSE`（Apache-2.0）；

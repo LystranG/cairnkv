@@ -275,6 +275,7 @@ cairnkv/
 ├── vfs/                     # 公开包（实验级）：文件系统抽象，含 os 与内存实现
 │
 ├── internal/
+│   ├── base/                # 零依赖的共享基础：哨兵错误、Comparer（SC-59，根包重新导出）
 │   ├── wal/                 # 预写日志：记录格式、追加、读取、滚动
 │   ├── memtable/            # 内存表与冻结逻辑
 │   ├── sstable/             # 数据文件：写入器、读取器、块、索引
@@ -283,7 +284,7 @@ cairnkv/
 │   ├── compaction/          # 合并调度与策略
 │   ├── cache/               # 块缓存
 │   ├── errorfs/             # 故障注入包装（基于公开的 vfs 接口）
-│   ├── keys/                # 内部键格式、序号、比较器
+│   ├── keys/                # 内部键格式、序号、InternalCompare（用户键比较器在 base）
 │   ├── metrics/             # 统计与放大系数
 │   └── engine/              # 把上述组件装配成完整引擎
 │
@@ -299,6 +300,7 @@ cairnkv/
 │   └── timeseries/          # 上层时序示例，仅依赖公开 API
 │
 ├── test/
+│   ├── arch/                # 依赖方向与第三方依赖白名单检查（SC-62）
 │   ├── crash/               # 崩溃与故障注入测试
 │   ├── model/               # 与参考模型对拍的随机测试
 │   └── bench/               # 基准与对照实验
@@ -309,6 +311,7 @@ cairnkv/
     ├── durability.md        # 持久化与恢复规格（协议的唯一权威）
     ├── archive/             # 草案 v0.1
     ├── research/            # 研究交付文档（保持原样）
+    ├── plans/               # 各里程碑的实现计划（如 m0.md）
     ├── architecture.md      # 架构与依赖规则
     ├── file-format.md       # 数据目录与文件格式说明
     ├── durability.md        # 持久化语义与同步档位
@@ -328,7 +331,7 @@ cairnkv/
 cmd/*  ──▶  server / client / cairnkv（公开 API）
 server ──▶  cairnkv（公开 API） + proto
 client ──▶  proto
-cairnkv ──▶ internal/engine ──▶ internal/{wal, memtable, sstable, manifest, compaction, cache, filter, keys, metrics}
+cairnkv ──▶ internal/engine ──▶ internal/{wal, memtable, sstable, manifest, compaction, cache, filter, keys, metrics, base}
 internal/* ──▶ vfs（公开的文件系统抽象，自身不引用任何 internal 包）
 examples ──▶ cairnkv（公开 API）
 test    ──▶ 任意包
