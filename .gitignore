@@ -4,8 +4,8 @@
 # macOS
 .DS_Store
 
-.pi
 .serena
-.claude
-.agents
+.claude/settings.local.json
 skills-lock.json
+
+.codegraph
