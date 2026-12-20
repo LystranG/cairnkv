@@ -72,4 +72,5 @@
 | 2026-11-06 | 发布第 2 课（fsync 刷到哪：设备写缓存、F_FULLFSYNC、fdatasync、O_DIRECT）；新增 classify.js 组件；速查表补第 2 课；收第 1 课作业，更正第 1 课与速查表中过时的标记切换顺序（SC-47）；第 2 课完成 | `c58b9f9` |
 | 2026-11-06 | 写出 M0 计划 `docs/plans/m0.md`；spec-closure 新增 §2.5（SC-59 共享基础包、SC-60 vfs 细化、SC-61 Options 逐步加字段、SC-62 依赖检查）；草案 §6.1 目录树补 `internal/base`、`test/arch`、`docs/plans` | `d166dd2` |
 | 2026-11-06 | 实现 M0：go.mod、LICENSE、justfile、CI、`test/arch` 依赖检查；`internal/base` 错误与 Comparer；`vfs` 接口、os 实现、内存实现（持久化模型、轨迹、CrashClone）；Options。两路自审后修复 6 处；`just ci`、`just test-linux` 通过 | `d166dd2` … `db7a167` |
-| 2026-11-06 | CLAUDE.md 新增写作规则：中文注释遵从 `/humanizer-zh`，commit 信息用英文并遵从 `/humanizer` | （本次提交） |
+| 2026-11-06 | CLAUDE.md 新增写作规则：中文注释遵从 `/humanizer-zh`，commit 信息用英文并遵从 `/humanizer` | `0e03707` |
+| 2026-12-20 | 新增 BB worktree setup 配置（`.bb-env-setup.sh`、`.worktreeinclude`）与 `.graphifyignore`，将 `graphify-out/` 加入 `.gitignore`，完成 `/graphify` 初始化 | （本次提交） |

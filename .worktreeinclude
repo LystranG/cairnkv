@@ -1,0 +1,10 @@
+# Worktree 创建时需要从主工作区复制的未跟踪本地配置与产物
+# BB 仅复制匹配规则的未跟踪文件，且不会覆盖 worktree 中已有文件
+
+# 本地 Agent 与 Serena 配置
+.claude/settings.local.json
+.serena/
+skills-lock.json
+
+# 本地 Graphify 知识图谱产物（未提交到 git，复制后免冷启动）
+graphify-out/

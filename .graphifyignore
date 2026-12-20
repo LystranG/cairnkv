@@ -1,0 +1,9 @@
+# 排除本地 agent / skill 目录，避免通用 skill 模板污染项目知识图谱
+.agents/
+.pi/
+.claude/
+.codex/
+.opencode/
+
+# 排除学习课程材料，仅索引项目代码与规格文档
+learning/
