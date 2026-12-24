@@ -6,7 +6,7 @@
 ## 1. 当前位置
 
 - **阶段**：M0 已完成（`d166dd2` 至 `db7a167`）。
-- **Amp Orbs**：已配置仓库 setup 和 resume。下一次新建 Orb 时确认两个 MCP 的授权和连接。
+- **Amp Orbs**：个人指令和 Humanizer 已配置。项目改用 Amp 官方开发流程，待提交并推送后在新 Orb 验证技能与 MCP。
 - **下一步**：
   1. 作者读 M0 代码（入口：`vfs/mem.go` 的 `memNode`，讲解稿见 2026-11-06 会话交付）；读代码时提的问题，答完后回改注释。
   2. M1：开工前按 AGENTS.md §4 上对应的课（第 3 课 fsync 失败语义起），然后 AI 给出 M1 计划。
@@ -28,7 +28,8 @@
 | `vfs` 接口 + os 实现 | 第 2 课 ✓ | ✓ | ✓ | ✓ | ✓ | `7160492` |
 | 内存 vfs（区分已同步 / 未同步、记录操作轨迹） | 第 2 课 ✓ | ✓ | ✓ | ✓ | ✓ | `7160492` |
 | Options（两层）、Comparer | — | ✓ | ✓ | ✓ | ✓ | `db7a167` |
-| Amp Orbs 工具配置 | — | ✓ | ✓ | 本机通过，云端待验 | ✓ | （本次提交） |
+| Amp Orbs 工具配置 | — | ✓ | ✓ | 本机通过，云端待验 | ✓ | `ef20c54` |
+| Amp 官方开发流程 | — | ✓ | ✓ | 本机通过，云端待验 | ✓ | 待提交 |
 
 ### M1 · WAL 与崩溃恢复（过渡实现，DU §13）
 
@@ -75,4 +76,5 @@
 | 2026-11-06 | 实现 M0：go.mod、LICENSE、justfile、CI、`test/arch` 依赖检查；`internal/base` 错误与 Comparer；`vfs` 接口、os 实现、内存实现（持久化模型、轨迹、CrashClone）；Options。两路自审后修复 6 处；`just ci`、`just test-linux` 通过 | `d166dd2` … `db7a167` |
 | 2026-11-06 | CLAUDE.md 新增写作规则：中文注释遵从 `/humanizer-zh`，commit 信息用英文并遵从 `/humanizer` | `0e03707` |
 | 2026-12-20 | 新增 BB worktree setup 配置（`.bb-env-setup.sh`、`.worktreeinclude`）与 `.graphifyignore`，将 `graphify-out/` 加入 `.gitignore`，完成 `/graphify` 初始化 | `7bee408` |
-| 2026-12-24 | 配置 Amp Orbs 的 CodeGraph、Graphify 和激活同步；项目 Pre-setup 已回读核对，待新 Orb 验证 | （本次提交） |
+| 2026-12-24 | 配置 Amp Orbs 的 CodeGraph、Graphify 和激活同步；项目 Pre-setup 已回读核对，待新 Orb 验证 | `ef20c54` |
+| 2026-12-24 | 改用 Amp 官方开发流程，Matt Pocock 技能仅保留在本地；已核对个人指令及中英文 Humanizer 来源 | 待提交 |

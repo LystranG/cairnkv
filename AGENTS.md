@@ -47,11 +47,11 @@ CairnKV 是用 Go 实现的嵌入式 LSM-Tree 键值引擎，模块路径为 `gi
 
 ## 4. 每个模块的工作循环
 
-0. **先学理论**：开工前提醒作者用 `/teach` 上对应的课，在 `learning/` 目录下运行（课程状态在那里：`MISSION.md`、`NOTES.md`、`learning-records/`、`lessons/`）。模块与课程的对应见下表。没有对应课程的模块（简述档）跳过这一步。作者可以说「先跳过」，那就直接进入第 1 步，并在交付时提示这块还欠一课。
+0. **先学理论**：开工前提醒作者上对应的课。按 `learning/MISSION.md` 和 `learning/NOTES.md` 安排课程，用 Amp 的代码讲解和 Artifacts 制作教材，将课程和学习记录分别保存到 `learning/lessons/` 和 `learning/learning-records/`。模块与课程的对应见下表。没有对应课程的模块（简述档）跳过这一步。作者可以说「先跳过」，那就直接进入第 1 步，并在交付时提示这块还欠一课。
 1. **计划**：开工前给出该模块的文件清单、接口草案和测试清单，等作者确认。
-2. **测试先行**（`/tdd`）：先把 FF §9 的样例和 DU 中的不变量写成测试。样例必须由独立脚本或手算得出，**不能用被测编码器生成**。
+2. **测试先行**：先把 FF §9 的样例和 DU 中的不变量写成测试，确认测试能暴露缺失的行为。样例必须由独立脚本或手算得出，**不能用被测编码器生成**。
 3. **实现**：按规格编写，运行 `just ci` 通过。
-4. **审查**：模块完成后用 `/code-review` 对照规格自审，审出的问题修完再交付。
+4. **审查**：模块完成后对照规格和项目规范自审，审出的问题修完再交付。
 5. **交付**：附上讲解稿或简述。作者读代码时提出的问题，答完之后回改代码注释，让下一位读者不必再问。
 6. **复盘**：实测推翻了规格的，按第 1 节回改；作者想记学习笔记时，记在 `learning/` 下。
 
@@ -95,6 +95,7 @@ CairnKV 是用 Go 实现的嵌入式 LSM-Tree 键值引擎，模块路径为 `gi
 
 ## Amp Code
 
+- 开发时使用 Amp 官方的规划、验证和审查能力（`planning-work`、`proving-changes`、`reviewing-code`），按第 4 节执行各环节。即使本机还能发现 Matt Pocock 的技能，也优先使用官方流程。
 - 项目技能放在 `.agents/skills/`。首次连接时核对 `.amp/settings.json`，在 Orb 对话框中批准两个服务。本机 CLI 用 `amp mcp doctor` 检查连接。
 - 先用 Graphify 查架构与规格，再用 `codegraph_explore` 查 Go 符号、引用和调用链。Amp Orbs 通过 `.agents/setup` 安装工具、建立索引和配置 Git hooks，激活或唤醒时通过 `.agents/resume` 同步索引。
 - 本机 Git hooks 在提交、切换分支、合并和改写历史后按需更新代码图谱。新克隆可运行 `graphify hook install` 安装官方 hooks。文档语义变更用 `/graphify --update` 更新。
