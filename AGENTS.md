@@ -93,6 +93,12 @@ CairnKV 是用 Go 实现的嵌入式 LSM-Tree 键值引擎，模块路径为 `gi
 - 提交与推送遵循全局规则：提交前确认，推送前征得同意。仓库已公开在 https://github.com/LystranG/cairnkv ，推送前仍须作者同意。
 - commit 信息用英文，沿用 Conventional Commits 前缀（`feat:`、`docs:` 等），并遵从 `/humanizer`（英文版）的约束：不用 em dash，不写「not X but Y」式对比和收尾空话，不夸大改动的作用，只写这次提交实际做了什么。
 
+## Amp Code
+
+- 项目技能放在 `.agents/skills/`。首次连接时核对 `.amp/settings.json`，在 Orb 对话框中批准两个服务。本机 CLI 用 `amp mcp doctor` 检查连接。
+- 先用 Graphify 查架构与规格，再用 `codegraph_explore` 查 Go 符号、引用和调用链。Amp Orbs 通过 `.agents/setup` 安装工具、建立索引和配置 Git hooks，激活或唤醒时通过 `.agents/resume` 同步索引。
+- 本机 Git hooks 在提交、切换分支、合并和改写历史后按需更新代码图谱。新克隆可运行 `graphify hook install` 安装官方 hooks。文档语义变更用 `/graphify --update` 更新。
+
 ## graphify
 
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.

@@ -1,22 +1,22 @@
 # CairnKV 项目进度
 
 > 跨会话的进度单一来源。**每个会话开始先读本文件；交付或会话结束前更新它，并和代码放在同一次提交里。**
-> 本文件只记「做到哪了、下一步做什么」，不重复内容：设计决策见 `docs/spec-closure.md`，学习进度见 `learning/`，协作规则见 `CLAUDE.md`。
+> 本文件只记「做到哪了、下一步做什么」，不重复内容：设计决策见 `docs/spec-closure.md`，学习进度见 `learning/`，协作规则见 `AGENTS.md`。
 
 ## 1. 当前位置
 
-- **阶段**：M0 完成并已在本地提交（`d166dd2` 起 4 次），未推送。
+- **阶段**：M0 已完成（`d166dd2` 至 `db7a167`）。
+- **Amp Orbs**：已配置仓库 setup 和 resume。下一次新建 Orb 时确认两个 MCP 的授权和连接。
 - **下一步**：
   1. 作者读 M0 代码（入口：`vfs/mem.go` 的 `memNode`，讲解稿见 2026-11-06 会话交付）；读代码时提的问题，答完后回改注释。
-  2. 推送到 GitHub 需作者同意。
-  3. M1：开工前按 CLAUDE.md §4 上对应的课（第 3 课 fsync 失败语义起），然后 AI 给出 M1 计划。
+  2. M1：开工前按 AGENTS.md §4 上对应的课（第 3 课 fsync 失败语义起），然后 AI 给出 M1 计划。
 - **阻塞**：无。
 
 ## 2. 里程碑看板
 
 状态记号：`—` 未开始 · `◐` 进行中（「计划」列中表示已写出、待确认） · `✓` 完成 · `跳过` 作者选择跳过。
 
-- 「课」一列对应 `CLAUDE.md` 第 4 节的课程对照表；「讲解」一列在简述档模块中表示简述。
+- 「课」一列对应 `AGENTS.md` 第 4 节的课程对照表；「讲解」一列在简述档模块中表示简述。
 - 「提交」一列填模块完成时的提交号。
 
 ### M0 · 骨架与契约
@@ -27,7 +27,8 @@
 | 错误类型（10 个，SC-20） | — | ✓ | ✓ | ✓ | ✓ | `332cec5` |
 | `vfs` 接口 + os 实现 | 第 2 课 ✓ | ✓ | ✓ | ✓ | ✓ | `7160492` |
 | 内存 vfs（区分已同步 / 未同步、记录操作轨迹） | 第 2 课 ✓ | ✓ | ✓ | ✓ | ✓ | `7160492` |
-| Options（两层）、Comparer | — | ✓ | ✓ | ✓ | ✓ | （本次提交） |
+| Options（两层）、Comparer | — | ✓ | ✓ | ✓ | ✓ | `db7a167` |
+| Amp Orbs 工具配置 | — | ✓ | ✓ | 本机通过，云端待验 | ✓ | （本次提交） |
 
 ### M1 · WAL 与崩溃恢复（过渡实现，DU §13）
 
@@ -73,4 +74,5 @@
 | 2026-11-06 | 写出 M0 计划 `docs/plans/m0.md`；spec-closure 新增 §2.5（SC-59 共享基础包、SC-60 vfs 细化、SC-61 Options 逐步加字段、SC-62 依赖检查）；草案 §6.1 目录树补 `internal/base`、`test/arch`、`docs/plans` | `d166dd2` |
 | 2026-11-06 | 实现 M0：go.mod、LICENSE、justfile、CI、`test/arch` 依赖检查；`internal/base` 错误与 Comparer；`vfs` 接口、os 实现、内存实现（持久化模型、轨迹、CrashClone）；Options。两路自审后修复 6 处；`just ci`、`just test-linux` 通过 | `d166dd2` … `db7a167` |
 | 2026-11-06 | CLAUDE.md 新增写作规则：中文注释遵从 `/humanizer-zh`，commit 信息用英文并遵从 `/humanizer` | `0e03707` |
-| 2026-12-20 | 新增 BB worktree setup 配置（`.bb-env-setup.sh`、`.worktreeinclude`）与 `.graphifyignore`，将 `graphify-out/` 加入 `.gitignore`，完成 `/graphify` 初始化 | （本次提交） |
+| 2026-12-20 | 新增 BB worktree setup 配置（`.bb-env-setup.sh`、`.worktreeinclude`）与 `.graphifyignore`，将 `graphify-out/` 加入 `.gitignore`，完成 `/graphify` 初始化 | `7bee408` |
+| 2026-12-24 | 配置 Amp Orbs 的 CodeGraph、Graphify 和激活同步；项目 Pre-setup 已回读核对，待新 Orb 验证 | （本次提交） |

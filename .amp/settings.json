@@ -1,0 +1,12 @@
+{
+  "amp.mcpServers": {
+    "codegraph": {
+      "command": "codegraph",
+      "args": ["serve", "--mcp", "--no-telemetry"]
+    },
+    "graphify": {
+      "command": "graphify-mcp",
+      "args": ["--graph", "graphify-out/graph.json"]
+    }
+  }
+}

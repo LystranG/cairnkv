@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Keep both MCP commands on the Orb user's PATH across snapshot restores.
+if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
+  printf '\n%s\n' "export PATH=\"$HOME/.local/bin:\$PATH\"" >> "$HOME/.profile"
+fi
+export PATH="$HOME/.local/bin:$PATH"
+if ! command -v codegraph >/dev/null || [[ $(codegraph --version) != 1.6.7 ]]; then
+  npm install --prefix "$HOME/.local" --global @colbymchenry/codegraph@1.6.7
+fi
+if ! command -v graphify-mcp >/dev/null || ! command -v graphify >/dev/null || [[ $(graphify --version) != 'graphify 0.9.133' ]]; then
+  UV_TOOL_BIN_DIR="$HOME/.local/bin" uv tool install --python 3.13 --force 'graphifyy[mcp]==0.9.133'
+fi
+
+if [[ ! -f .codegraph/codegraph.db ]]; then
+  codegraph init --yes --local-only
+fi
+graphify hook install
+.agents/resume
