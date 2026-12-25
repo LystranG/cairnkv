@@ -1,11 +1,50 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Keep both MCP commands on the Orb user's PATH across snapshot restores.
-if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
-  printf '\n%s\n' "export PATH=\"$HOME/.local/bin:\$PATH\"" >> "$HOME/.profile"
+GO_VERSION="1.27.5"
+
+# Keep user and Go tool directories on PATH across snapshot restores.
+for dir in "$HOME/.local/bin" "/usr/local/go/bin"; do
+  if [[ ":$PATH:" != *":$dir:"* ]] && ! grep -Fq "$dir" "$HOME/.profile" 2>/dev/null; then
+    printf '\nexport PATH="%s:$PATH"\n' "$dir" >> "$HOME/.profile"
+  fi
+done
+export PATH="/usr/local/go/bin:$HOME/.local/bin:$PATH"
+
+if ! command -v just >/dev/null; then
+  echo "==> Installing just..."
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends just
 fi
-export PATH="$HOME/.local/bin:$PATH"
+
+if ! command -v go >/dev/null || [[ "$(go env GOVERSION 2>/dev/null || true)" != "go${GO_VERSION}" ]]; then
+  echo "==> Installing Go ${GO_VERSION}..."
+  case "$(uname -m)" in
+    x86_64)
+      go_arch="amd64"
+      go_sha256="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+      ;;
+    aarch64|arm64)
+      go_arch="arm64"
+      go_sha256="6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
+      ;;
+    *)
+      echo "Unsupported architecture for Go install: $(uname -m)" >&2
+      exit 1
+      ;;
+  esac
+  tmp_tar="$(mktemp /tmp/go-XXXXXX.tar.gz)"
+  trap 'rm -f "$tmp_tar"' EXIT
+  curl -fsSL --compressed "https://go.dev/dl/go${GO_VERSION}.linux-${go_arch}.tar.gz" -o "$tmp_tar"
+  echo "${go_sha256}  ${tmp_tar}" | sha256sum -c -
+  sudo rm -rf /usr/local/go
+  sudo tar -C /usr/local -xzf "$tmp_tar"
+  rm -f "$tmp_tar"
+  trap - EXIT
+  sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
+  sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+fi
+
 if ! command -v codegraph >/dev/null || [[ $(codegraph --version) != 1.6.7 ]]; then
   npm install --prefix "$HOME/.local" --global @colbymchenry/codegraph@1.6.7
 fi

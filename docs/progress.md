@@ -51,7 +51,7 @@
 | M2 文件格式、读路径、完整 Open 协议 | — | 课：6、13、14 |
 | M3 合并与度量 | — | 课：15、16 |
 | M4 网络与工具 | — | |
-| M5 示例与实验 | — | 依赖 H-4、H-5 |
+| M5 示例与实验 | — | `examples/fraud` 方案已定稿（`docs/plans/m5-fraud-demo.md`，SC-63）；依赖 H-4、H-5 |
 
 ## 3. 悬而未决
 
@@ -77,4 +77,5 @@
 | 2026-11-06 | CLAUDE.md 新增写作规则：中文注释遵从 `/humanizer-zh`，commit 信息用英文并遵从 `/humanizer` | `0e03707` |
 | 2026-12-20 | 新增 BB worktree setup 配置（`.bb-env-setup.sh`、`.worktreeinclude`）与 `.graphifyignore`，将 `graphify-out/` 加入 `.gitignore`，完成 `/graphify` 初始化 | `7bee408` |
 | 2026-12-24 | 配置 Amp Orbs 的 CodeGraph、Graphify 和激活同步；项目 Pre-setup 已回读核对，待新 Orb 验证 | `ef20c54` |
-| 2026-12-24 | 改用 Amp 官方开发流程，Matt Pocock 技能仅保留在本地；已核对个人指令及中英文 Humanizer 来源 | 待提交 |
+| 2026-12-24 | 改用 Amp 官方开发流程，Matt Pocock 技能仅保留在本地；已核对个人指令及中英文 Humanizer 来源 | `83f9e4a` |
+| 2026-12-25 | 定稿 M5 实时支付风控状态引擎演示方案（`docs/plans/m5-fraud-demo.md`），新增决议 SC-63 替换 `examples/timeseries`；`.agents/setup` 补齐 `just` 与 Go 1.27.5 安装，`just ci` 在云端 Orb 通过 | 待提交 |
