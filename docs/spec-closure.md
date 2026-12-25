@@ -167,6 +167,12 @@
 | SC-61 Options 逐步加字段 | M0 的 `Options` 只有 `Comparer`、`VFS`、`SyncMode`、`MemTableSize` 和 `Tuning.MemTableCountLimit`；D03 §1.1 / §1.2 的其余字段在用到它们的里程碑加入，名字按 SC-05 冻结，`options.go` 末尾的注释列出清单。字段零值表示默认值。不设 `Logger`：告警统一走 `EventListener.Warning`（DU §3.4，M1 加入） | 读代码学原理时，没人用的字段只是噪音；加字段向后兼容。DU 已把告警定为 `EventListener.Warning`，再加 Logger 就有两条告警通道 |
 | SC-62 依赖检查 | SC-17 的依赖方向检查写成 `test/arch` 中的 Go 测试，随 `go test ./...` 运行：草案 §6.2 的禁止规则；`internal` 子包按层级表只能引用更低层，表里没有的新包直接失败；非标准库依赖只允许白名单（目前只有 `github.com/klauspost/compress`） | 不另写 shell 脚本；新包必须先归层才能通过门禁；白名单把「不引入非必要依赖」变成机械检查 |
 
+### 2.6 M5 示例调整（SC-63，2026-12-25）
+
+| # | 决定 | 理由 |
+|---|---|---|
+| SC-63 M5 示例改为实时支付风控 | M5 的唯一上层示例从 `examples/timeseries` 改为 `examples/fraud`（实时支付风控状态引擎），详细键编码、业务流与 5 幕演示剧本见 `docs/plans/m5-fraud-demo.md`；保持仅依赖根包 `cairnkv` 公开 API | 实时支付风控在保留「实体 + 时间戳」正反键布局对比的基础上，额外覆盖 95% 以上不存在键的布隆过滤器点查、交易与告警二级索引的原子批写、以及短窗口墓碑回收引发的背压，能一次性演示引擎全部核心机制 |
+
 ---
 
 ## 3. 创新点
@@ -327,6 +333,7 @@
 | D03 M0-5「`Comparer` 放在 `internal/keys`」 | SC-59：`internal/base`，根包类型别名导出 |
 | D03 M0-6「`Logger` 接口」 | SC-61：不设 Logger，告警走 `EventListener.Warning` |
 | D03 M0-4「`Options` 两层结构」一次列全字段 | SC-61：按里程碑逐步加字段 |
+| D03 §7.2 `examples/timeseries` 上层时序示例 | SC-63：`examples/fraud` 实时支付风控状态引擎（`docs/plans/m5-fraud-demo.md`） |
 
 ---
 
