@@ -173,6 +173,13 @@
 |---|---|---|
 | SC-63 M5 示例改为实时支付风控 | M5 的唯一上层示例从 `examples/timeseries` 改为 `examples/fraud`（实时支付风控状态引擎），详细键编码、业务流与 5 幕演示剧本见 `docs/plans/m5-fraud-demo.md`；保持仅依赖根包 `cairnkv` 公开 API | 实时支付风控在保留「实体 + 时间戳」正反键布局对比的基础上，额外覆盖 95% 以上不存在键的布隆过滤器点查、交易与告警二级索引的原子批写、以及短窗口墓碑回收引发的背压，能一次性演示引擎全部核心机制 |
 
+### 2.7 M1 计划确认时补充的决议（SC-64 ~ SC-65，2026-12-25）
+
+| # | 决定 | 理由 |
+|---|---|---|
+| SC-64 T4 残头 WAL 处置与旧尾同步 | 修订 DU §13 T4：最后一个 WAL 判为残尾且 `X == 0`（文件头未写完或全零）时，改为删除该 WAL 并执行目录 fsync；其余情形（无残尾，或 `X > 0` 截断后）在 T5 建新 WAL 前一律执行 `Sync` + 目录 fsync；T5 分配新文件号时取目录扫描阶段见到的最大编号加 1，不复用已删编号 | ① 把 `X == 0` 截断为 0 字节留在目录中会让它在 T5 后变成非最后 WAL 而误报 `ErrCorruption`；② `ProcessCrash` 后最后一个 WAL 可能无残尾但页缓存（含 48B 文件头或 `NoSync` 写入）尚未 fsync，若不先同步就建新 WAL，深度 2 嵌套系统崩溃会击穿 INV-6 与 PC-3 |
+| SC-65 M1 公开 API 定型 | ① `Open` 返回具体指针 `*DB`，`Iterator` 保持接口；② `NewSnapshot()` 返回 `(*Snapshot, error)`；③ 定义 `WarningInfo{Code, Message, Path string; Err error}` 与 M1 最小 `Metrics`（`WALTornTailBytes`、`WriteStallCount`、`WriteStallNanos`），后续里程碑按 SC-61 增补字段 | 返回 `*DB` 避免 M2/M3 增补方法破坏接口实现兼容；`NewSnapshot()` 返回 error 可在毒化（E1）或关闭（C1）时即时暴露错误；最小 `Metrics` 便于公开层直接断言残尾字节与停写计数 |
+
 ---
 
 ## 3. 创新点
