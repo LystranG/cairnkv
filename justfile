@@ -60,3 +60,29 @@ test-linux:
         -w /src \
         {{linux_image}} \
         sh -c 'go vet ./... && go test ./... && go test -race ./...'
+
+# 在特权 Docker 容器的 loop 设备上分别格式化 ext4 与 xfs，跑真实 Linux 文件系统冒烟测试（SC-21、DU §12）。
+# 说明：该检查验证系统调用序列在真实 ext4 / xfs 上全部成功，不模拟真实掉电。
+test-linux-fs:
+    docker run --rm --privileged \
+        -v "{{justfile_directory()}}":/src:ro \
+        -v cairnkv-gomod:/go/pkg/mod \
+        -v cairnkv-gocache:/root/.cache/go-build \
+        -e GOFLAGS=-buildvcs=false \
+        -w /src \
+        {{linux_image}} \
+        sh -c 'set -eu; apt-get update -qq && apt-get install -y -qq e2fsprogs xfsprogs >/dev/null; \
+            for fs in ext4 xfs; do \
+                echo "=== testing on $fs ==="; \
+                img="/tmp/${fs}.img"; mnt="/tmp/mnt_${fs}"; \
+                truncate -s 256M "$img"; mkdir -p "$mnt"; \
+                if [ "$fs" = "ext4" ]; then mkfs.ext4 -q -F "$img"; else mkfs.xfs -q -f "$img"; fi; \
+                mount -o loop "$img" "$mnt"; \
+                TMPDIR="$mnt" go test -v ./vfs ./test/crash -run "TestAcceptance1Kill9Process|TestVFS|TestPC1"; \
+                umount "$mnt"; rm -f "$img"; \
+            done'
+
+# M1 退出验收压测：10 分钟 -race 模型对拍 + 20 秒 WAL 解析器模糊测试（D03 §4.4、§15.2）。
+stress-m1:
+    go test -race -v -timeout=15m ./test/model -run TestModelDifferential -model-duration=10m
+    go test -fuzz=FuzzParseBytes -fuzztime=20s ./internal/wal

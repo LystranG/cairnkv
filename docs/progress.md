@@ -5,11 +5,11 @@
 
 ## 1. 当前位置
 
-- **阶段**：M0 已完成（`d166dd2` 至 `db7a167`）。
-- **Amp Orbs**：个人指令和 Humanizer 已配置。项目改用 Amp 官方开发流程，待提交并推送后在新 Orb 验证技能与 MCP。
+- **阶段**：M1（WAL 与崩溃恢复过渡实现，DU §13）已完成全部代码实现、验证并推送至 `main`（`cc46963` 起）。
+- **欠课清单**：本轮按作者确认跳过 M1 对应的 9 节前置课（`learning/NOTES.md` 第 3、4、7、8、9、10、11、12、17 课），交付时已附各精讲模块讲解稿；作者读代码或补课时可按模块回补。
 - **下一步**：
-  1. 作者读 M0 代码（入口：`vfs/mem.go` 的 `memNode`，讲解稿见 2026-11-06 会话交付）；读代码时提的问题，答完后回改注释。
-  2. M1：开工前按 AGENTS.md §4 上对应的课（第 3 课 fsync 失败语义起），然后 AI 给出 M1 计划。
+  1. 在本机 Docker（OrbStack）补跑 `just test-linux-fs`（ext4 / xfs 冒烟）与 10 分钟完整 `just stress-m1`（云端 Orb 无 Docker daemon，已实跑原生 Linux `just ci`、20 秒 WAL 模糊测试与 30 秒 `-race` 模型对拍）；
+  2. 作者按讲解稿阅读 M1 核心代码；随后进入 M2（前置课第 6、13、14 课）。
 - **阻塞**：无。
 
 ## 2. 里程碑看板
@@ -35,14 +35,14 @@
 
 | 模块 | 课 | 计划 | 实现 | 自审 | 讲解 | 提交 |
 |---|---|---|---|---|---|---|
-| 内部键与 InternalCompare | 第 11 课 — | — | — | — | — | |
-| WAL 编解码与残尾判定 | 第 4、7、8 课 — | — | — | — | — | |
-| 跳表内存表 | 第 10 课 — | — | — | — | — | |
-| 组提交管线与停写 | 第 9 课 — | — | — | — | — | |
-| 毒化 | 第 3 课 — | — | — | — | — | |
-| 恢复（T1–T6） | 第 12 课 — | — | — | — | — | |
-| 崩溃检查器（WAL 部分）、模型对拍、故障注入 | 第 17 课 — | — | — | — | — | |
-| `cairnkv-cli dump`（WAL） | — | — | — | — | — | |
+| 内部键与 InternalCompare | 第 11 课 跳过 | ✓ | ✓ | ✓ | ✓ | `c8e0d86` |
+| WAL 编解码与残尾判定 | 第 4、7、8 课 跳过 | ✓ | ✓ | ✓ | ✓ | `a3362b4` |
+| 跳表内存表 | 第 10 课 跳过 | ✓ | ✓ | ✓ | ✓ | `858468c` |
+| 组提交管线与停写 | 第 9 课 跳过 | ✓ | ✓ | ✓ | ✓ | `264a171` |
+| 毒化 | 第 3 课 跳过 | ✓ | ✓ | ✓ | ✓ | `264a171` |
+| 恢复（T1–T6，含 SC-64） | 第 12 课 跳过 | ✓ | ✓ | ✓ | ✓ | `264a171` |
+| 崩溃检查器（WAL 部分）、模型对拍、故障注入 | 第 17 课 跳过 | ✓ | ✓ | ✓ | ✓ | `aa87a2c` + 本次收口 |
+| `cairnkv-cli dump`（WAL）与台账守卫 | — | ✓ | ✓ | ✓ | ✓ | 本次收口 |
 
 ### M2–M5（开工前再细化）
 
@@ -59,7 +59,7 @@
 |---|---|---|
 | H-4 | ✓ 已决定（2026-11-01）：公开仓库 https://github.com/LystranG/cairnkv 。之后可用 Actions 的 Ubuntu runner 跑 dm-log-writes 实验；先验证 runner 内核是否带这个模块 | M5 之前做验证 |
 | H-5 | M5 的最终性能数据在哪里测 | M5 之前 |
-| FF §9.2 | 7 个 hex 样例待补（跨块 WAL、MANIFEST、数据块、索引、过滤器、最小 SSTable、压缩阈值） | M1 / M2 实现时 |
+| FF §9.2 | 6 个 hex 样例待补（9.2.1 跨块 WAL 已在 M1 补齐；余下 MANIFEST、数据块、索引、过滤器、最小 SSTable、压缩阈值） | M2 实现时 |
 | U-7 / U-8 / U-13 | 参数最优性等未核验项 | M3 参数扫描 |
 
 ## 4. 会话日志（保留最近约 10 条，更早的移到 `docs/progress-log.md`）
@@ -78,4 +78,5 @@
 | 2026-12-20 | 新增 BB worktree setup 配置（`.bb-env-setup.sh`、`.worktreeinclude`）与 `.graphifyignore`，将 `graphify-out/` 加入 `.gitignore`，完成 `/graphify` 初始化 | `7bee408` |
 | 2026-12-24 | 配置 Amp Orbs 的 CodeGraph、Graphify 和激活同步；项目 Pre-setup 已回读核对，待新 Orb 验证 | `ef20c54` |
 | 2026-12-24 | 改用 Amp 官方开发流程，Matt Pocock 技能仅保留在本地；已核对个人指令及中英文 Humanizer 来源 | `83f9e4a` |
-| 2026-12-25 | 定稿 M5 实时支付风控状态引擎演示方案（`docs/plans/m5-fraud-demo.md`），新增决议 SC-63 替换 `examples/timeseries`；`.agents/setup` 补齐 `just` 与 Go 1.27.5 安装，`just ci` 在云端 Orb 通过 | 待提交 |
+| 2026-12-25 | 定稿 M5 实时支付风控状态引擎演示方案（`docs/plans/m5-fraud-demo.md`），新增决议 SC-63 替换 `examples/timeseries`；`.agents/setup` 补齐 `just` 与 Go 1.27.5 安装，`just ci` 在云端 Orb 通过 | `1100af4`、`607c384` |
+| 2026-12-25 | 完成 M1 全量设计与实现：修订 DU §13 T4 并记录 SC-64/SC-65；补齐 FF §9.2.1 独立跨块 WAL 向量；实现 `internal/keys`、`internal/wal`、`internal/memtable`、`internal/metrics`、`internal/errorfs`、`internal/engine`、根包公开 API、`vfs` 第 2/3/4 类崩溃模式与钩子、`cmd/cairnkv-cli dump`、`test/model` 有序对拍、`test/crash` I-4 深度 2 嵌套崩溃检查器（3,439 状态）与 `SIGKILL` 验收、`test/arch` 55 编号台账守卫；新增 `test-linux-fs` 与 `stress-m1` recipe；`just ci`、20s WAL fuzz、30s `-race` 对拍通过 | `cc46963` … HEAD |
