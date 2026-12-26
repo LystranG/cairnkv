@@ -3,22 +3,53 @@ package cairnkv
 import (
 	"fmt"
 
+	"github.com/LystranG/cairnkv/internal/engine"
+	"github.com/LystranG/cairnkv/internal/metrics"
 	"github.com/LystranG/cairnkv/vfs"
 )
 
+// MaxKeySize 是公开写入 API 允许的单键最大字节数（64 KiB，SC-09）。
+const MaxKeySize = engine.MaxKeySize
+
 // SyncMode 决定一次写入在确认前需要达到的持久性（docs/durability.md §2.1）。
-type SyncMode uint8
+type SyncMode = engine.SyncMode
 
 const (
-	// SyncDefault 是零值。在 Options 中等同 SyncGroupCommit；在 WriteOptions（M1）中表示继承 Options.SyncMode。
-	SyncDefault SyncMode = iota
+	// SyncDefault 是零值。在 Options 中等同 SyncGroupCommit；在 WriteOptions 中表示继承 Options.SyncMode。
+	SyncDefault = engine.SyncDefault
 	// SyncGroupCommit 是默认档：与同组其他写入共享一次 fsync，fsync 成功后才确认（AP-1）。
-	SyncGroupCommit
+	SyncGroupCommit = engine.SyncGroupCommit
 	// SyncAlways：每个批次独占一组、单独一次 fsync（AP-2）。持久性与 SyncGroupCommit 相同，用作对照实验的基线。
-	SyncAlways
+	SyncAlways = engine.SyncAlways
 	// NoSync：批次的 WAL 字节写进内核就确认，不等 fsync（AP-3）。进程崩溃不丢，系统崩溃可能丢，须显式选择。
-	NoSync
+	NoSync = engine.NoSync
 )
+
+// StallMode 决定写入遇到停写时的处理方式（SC-20、DU §3.3）。
+type StallMode = engine.StallMode
+
+const (
+	// StallBlock 是零值默认：阻塞等待直到停写解除、关闭或毒化。
+	StallBlock = engine.StallBlock
+	// StallReturnError：处于停写状态时在写 WAL 之前立即返回 ErrWriteStall。
+	StallReturnError = engine.StallReturnError
+)
+
+// WriteOptions 控制单次 Set / Delete / Apply 的同步档位与停写行为（SC-20、SC-26）。
+type WriteOptions = engine.WriteOptions
+
+// CommitGroupInfo 描述一次组提交的可观测事件（DU §3.4）。
+type CommitGroupInfo = engine.CommitGroupInfo
+
+// WarningInfo 描述引擎发出的非致命告警（SC-61、SC-65）。
+type WarningInfo = engine.WarningInfo
+
+// EventListener 接收引擎发出的结构化事件（DU §3.4、SC-61）。
+// 回调在引擎关键路径上同步调用，必须很快返回，且不得调用 DB 的方法。
+type EventListener = engine.EventListener
+
+// Metrics 是引擎可观测指标的只读快照（SC-65）。
+type Metrics = metrics.Metrics
 
 // 默认值与取值范围（SC-53，DU §2.5）。
 const (
@@ -52,6 +83,10 @@ type Options struct {
 	// 单个批次的内存表占用估算不得超过它的一半，否则 ErrBatchTooLarge（SC-09）。
 	// 对应：Pebble Options.MemTableSize；Badger Options.MemTableSize；LevelDB Options::write_buffer_size。
 	MemTableSize int
+
+	// EventListener 接收组提交、毒化与告警事件（DU §3.4、SC-61）。字段为 nil 时忽略对应事件。
+	// 对应：Pebble Options.EventListener；Badger 无；LevelDB 无（用 Logger）。
+	EventListener EventListener
 
 	// Tuning 是实验级参数。
 	Tuning TuningOptions
