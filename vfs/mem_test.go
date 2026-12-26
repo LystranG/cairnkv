@@ -317,3 +317,112 @@ func TestMemRemovedFileStillOpen(t *testing.T) {
 	}
 	must(t, f.Close())
 }
+
+// TestMemCrashModes234AndHook 验证 DU §11.2 第 2/3/4 类崩溃状态与崩溃点钩子。
+func TestMemCrashModes234AndHook(t *testing.T) {
+	t.Run("AllVisibleCrash", func(t *testing.T) {
+		m := NewMem()
+		create(t, m, "/unsynced", "hello", false)
+		c := m.CrashClone(AllVisibleCrash)
+		// 所有可见内容均保留且视为已同步：再做 SystemCrash 也不丢。
+		c2 := c.CrashClone(SystemCrash)
+		if got := readFile(t, c2, "/unsynced"); got != "hello" {
+			t.Fatalf("got %q, want hello", got)
+		}
+	})
+
+	t.Run("RandomPagesCrash_preserves_durable_prefix", func(t *testing.T) {
+		m := NewMem()
+		f, err := m.Create("/wal")
+		must(t, err)
+		synced := make([]byte, 100)
+		for i := range synced {
+			synced[i] = 0xAB
+		}
+		_, err = f.Write(synced)
+		must(t, err)
+		must(t, f.Sync())
+		must(t, SyncDir(m, "/"))
+
+		// 追加未同步的 2 个 4 KiB 页。
+		unsynced := make([]byte, 8192)
+		for i := range unsynced {
+			unsynced[i] = 0xCD
+		}
+		_, err = f.Write(unsynced)
+		must(t, err)
+		must(t, f.Close())
+
+		sawVariation := false
+		for seed := uint64(1); seed <= 30; seed++ {
+			c := m.CrashCloneWithSeed(RandomPagesCrash, seed)
+			got := []byte(readFile(t, c, "/wal"))
+			if len(got) < 100 || len(got) > 100+8192 {
+				t.Fatalf("seed %d: length %d out of [100, 8292]", seed, len(got))
+			}
+			for i := range 100 {
+				if got[i] != 0xAB {
+					t.Fatalf("seed %d: synced byte[%d] corrupted: got %x, want ab", seed, i, got[i])
+				}
+			}
+			if len(got) != 100 && len(got) != 100+8192 {
+				sawVariation = true
+			}
+		}
+		if !sawVariation {
+			t.Fatal("RandomPagesCrash did not vary file length across seeds")
+		}
+	})
+
+	t.Run("RandomDirOpsCrash_subset_of_pending_ops", func(t *testing.T) {
+		m := NewMem()
+		create(t, m, "/a", "1", true)
+		create(t, m, "/b", "2", true)
+		create(t, m, "/c", "3", true)
+		// 未做 SyncDir，三个文件都在 pendingDirOps 中。
+		sawPartial := false
+		for seed := uint64(1); seed <= 30; seed++ {
+			c := m.CrashCloneWithSeed(RandomDirOpsCrash, seed)
+			list, err := c.List("/")
+			must(t, err)
+			if len(list) > 0 && len(list) < 3 {
+				sawPartial = true
+				break
+			}
+		}
+		if !sawPartial {
+			t.Fatal("RandomDirOpsCrash never produced a partial subset of unsynced dir ops")
+		}
+	})
+
+	t.Run("SetCrashHook_captures_pre_op_state", func(t *testing.T) {
+		m := NewMem()
+		var ops []OpKind
+		var preSyncLen int64 = -1
+		m.SetCrashHook(func(op Op, before *MemFS) {
+			ops = append(ops, op.Kind)
+			if op.Kind == OpSync {
+				// Sync 执行前，durable 长度仍为 0。
+				c := before.CrashClone(SystemCrash)
+				if info, err := c.Stat("/f"); err == nil {
+					preSyncLen = info.Size()
+				}
+			}
+		})
+		f, err := m.Create("/f")
+		must(t, err)
+		must(t, SyncDir(m, "/"))
+		_, err = f.Write([]byte("data"))
+		must(t, err)
+		must(t, f.Sync())
+		must(t, f.Close())
+
+		if preSyncLen != 0 {
+			t.Fatalf("before OpSync durable size = %d, want 0", preSyncLen)
+		}
+		// 应捕获 Create、SyncDir、Sync（不含 Write）。
+		if len(ops) != 3 || ops[0] != OpCreate || ops[1] != OpSyncDir || ops[2] != OpSync {
+			t.Fatalf("hooked ops = %v, want [Create SyncDir Sync]", ops)
+		}
+	})
+}

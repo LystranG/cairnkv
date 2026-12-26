@@ -32,6 +32,15 @@ type MemFS struct {
 	root  *memNode
 	locks map[*memNode]bool // 当前被 Lock 持有的节点
 	trace []Op              // 改变状态或同步状态的操作，按发生顺序
+	hook  func(op Op, before *MemFS)
+}
+
+// dirOp 记录目录上一次 SyncDir 之后尚未同步的目录项变更，供第 4 类崩溃状态按原序随机重放子集（DU §11.2）。
+type dirOp struct {
+	kind    OpKind
+	name    string
+	newName string // 仅用于 OpRename
+	node    *memNode
 }
 
 // memNode 是一个文件或目录节点（相当于 inode）。
@@ -47,6 +56,7 @@ type memNode struct {
 	// 只用于目录。
 	children        map[string]*memNode // 可见目录项
 	durableChildren map[string]*memNode // 最近一次目录 Sync 时的目录项
+	pendingDirOps   []dirOp             // 最近一次目录 Sync 之后的目录项操作
 }
 
 // newDirNode 返回一个空目录节点。
@@ -154,6 +164,7 @@ func (m *MemFS) Create(name string) (File, error) {
 	} else {
 		n = &memNode{}
 		dir.children[base] = n // 只改可见目录项；目录 Sync 之前不持久
+		dir.pendingDirOps = append(dir.pendingDirOps, dirOp{kind: OpCreate, name: base, node: n})
 	}
 	return &memFile{fs: m, node: n, path: cpath, writable: true}, nil
 }
@@ -216,6 +227,7 @@ func (m *MemFS) Remove(name string) error {
 	}
 	m.recordLocked(Op{Kind: OpRemove, Path: cpath})
 	delete(dir.children, base)
+	dir.pendingDirOps = append(dir.pendingDirOps, dirOp{kind: OpRemove, name: base})
 	return nil
 }
 
@@ -255,6 +267,7 @@ func (m *MemFS) Rename(oldname, newname string) error {
 	// 一步完成「新名指向节点、旧名消失」；目标原有的节点只从可见目录项中消失。
 	newDir.children[newBase] = n
 	delete(oldDir.children, oldBase)
+	newDir.pendingDirOps = append(newDir.pendingDirOps, dirOp{kind: OpRename, name: oldBase, newName: newBase, node: n})
 	return nil
 }
 
@@ -271,6 +284,7 @@ func (m *MemFS) MkdirAll(dir string, _ os.FileMode) error {
 			m.recordLocked(Op{Kind: OpMkdir, Path: canonical(parts[:i+1])})
 			child = newDirNode()
 			n.children[p] = child // 新目录只是父目录里一个未同步的目录项（DU D0）
+			n.pendingDirOps = append(n.pendingDirOps, dirOp{kind: OpMkdir, name: p, node: child})
 		} else if !child.isDir {
 			return &fs.PathError{Op: "mkdir", Path: dir, Err: errNotDir}
 		}
@@ -298,6 +312,7 @@ func (m *MemFS) Lock(name string) (io.Closer, error) {
 		m.recordLocked(Op{Kind: OpCreate, Path: cpath})
 		n = &memNode{}
 		dir.children[base] = n
+		dir.pendingDirOps = append(dir.pendingDirOps, dirOp{kind: OpCreate, name: base, node: n})
 	}
 	m.recordLocked(Op{Kind: OpLock, Path: cpath})
 	m.locks[n] = true
@@ -504,6 +519,7 @@ func (f *memFile) sync(kind OpKind) error {
 		f.fs.recordLocked(Op{Kind: OpSyncDir, Path: f.path})
 		// 复制的是「名字 → 节点」的映射，不复制节点：子节点的内容由它们各自的 Sync 负责。
 		n.durableChildren = maps.Clone(n.children)
+		n.pendingDirOps = nil
 		return nil
 	}
 	f.fs.recordLocked(Op{Kind: kind, Path: f.path})

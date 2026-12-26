@@ -3,6 +3,8 @@ package vfs
 import (
 	"bytes"
 	"fmt"
+	"maps"
+	"math/rand/v2"
 	"slices"
 )
 
@@ -39,6 +41,16 @@ func (k OpKind) String() string {
 	return fmt.Sprintf("OpKind(%d)", uint8(k))
 }
 
+// IsCrashPoint 报告该操作种类是否构成崩溃检查器的崩溃点（DU §11.2 + D0）。
+func (k OpKind) IsCrashPoint() bool {
+	switch k {
+	case OpSync, OpSyncData, OpSyncTo, OpSyncDir, OpCreate, OpRemove, OpRename, OpMkdir:
+		return true
+	default:
+		return false
+	}
+}
+
 // Op 是轨迹中的一条操作。它在轨迹切片中的下标就是它的序号。
 //
 // 路径是规范形式（以 "/" 开头）。经句柄执行的操作记的是句柄打开时的路径。
@@ -64,9 +76,26 @@ func (o Op) String() string {
 	}
 }
 
+// SetCrashHook 安装崩溃点回调：在每次崩溃点操作改变状态之前，MemFS 会先拍下此刻完整的
+// ProcessCrash 快照 before 并同步调用 fn(op, before)。传入 nil 可取消钩子。
+//
+// 回调内可以直接对 before 派生各类崩溃状态，但不得回调原 MemFS（此时仍持有原实例互斥锁）。
+func (m *MemFS) SetCrashHook(fn func(op Op, before *MemFS)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.hook = fn
+}
+
 // recordLocked 在轨迹末尾追加一条操作。调用者持有 m.mu，并且在真正改变状态之前调用，
-// 这样轨迹顺序与状态变化顺序一致。
+// 这样轨迹顺序与状态变化顺序一致，崩溃点钩子看到的也是该操作执行前的精确状态。
 func (m *MemFS) recordLocked(op Op) {
+	if m.hook != nil && op.Kind.IsCrashPoint() {
+		before := &MemFS{
+			root:  cloneVisible(m.root, map[*memNode]*memNode{}),
+			locks: map[*memNode]bool{},
+		}
+		m.hook(op, before)
+	}
 	m.trace = append(m.trace, op)
 }
 
@@ -81,21 +110,33 @@ func (m *MemFS) Trace() []Op {
 type CrashMode uint8
 
 const (
-	// SystemCrash：系统崩溃（掉电、内核崩溃），只保留已同步的数据和目录项（DU §11.2 第 1 类）。
+	// SystemCrash：系统崩溃，只保留已同步的数据和目录项（DU §11.2 第 1 类）。
 	// 文件长度取持久长度；没同步的目录操作全都不生效。
 	SystemCrash CrashMode = iota
 	// ProcessCrash：进程崩溃，已经写进内核的一切都保留（DU §1.3、§11.2 第 5 类）。
 	// 「哪些还没同步」也一并保留：对结果再做一次 SystemCrash，等于对原状态直接做 SystemCrash。
 	ProcessCrash
+	// AllVisibleCrash：保留全部可见数据与目录项，并视为已落盘（DU §11.2 第 2 类）。
+	AllVisibleCrash
+	// RandomPagesCrash：按 4 KiB 页粒度对未同步字节随机取值（新内容、全零或垃圾），
+	// 文件长度取持久长度与可见长度之间的随机值（DU §11.2 第 3 类）。
+	RandomPagesCrash
+	// RandomDirOpsCrash：未同步的目录操作按原顺序随机生效一个子集，文件未同步字节按页随机取值
+	// （DU §11.2 第 4 类）。
+	RandomDirOpsCrash
 )
 
-// CrashClone 返回崩溃并重启后的文件系统：一个新的 MemFS，没有打开的句柄、没有锁（进程已经死了），
-// 轨迹为空。原实例不受影响，可以继续使用。
-//
-// M1 的崩溃检查器还会加入「未同步的页随机取值」「未同步的目录操作随机生效一部分」两类状态
-// （DU §11.2 第 3、4 类）：前者用每个节点的 data 与 durable 逐页挑选，后者用轨迹中
-// 某目录最近一次 OpSyncDir 之后的操作在 durableChildren 上按序重放一个子集。
+const crashPageSize = 4096
+
+// CrashClone 用默认种子 0 构造崩溃并重启后的文件系统。
+// 随机类模式（RandomPagesCrash / RandomDirOpsCrash）建议使用 CrashCloneWithSeed 指定种子。
 func (m *MemFS) CrashClone(mode CrashMode) *MemFS {
+	return m.CrashCloneWithSeed(mode, 0)
+}
+
+// CrashCloneWithSeed 返回崩溃并重启后的文件系统：一个新的 MemFS，没有打开的句柄、没有锁、
+// 没有钩子、轨迹为空。原实例不受影响，可以继续使用。
+func (m *MemFS) CrashCloneWithSeed(mode CrashMode, seed uint64) *MemFS {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c := &MemFS{locks: map[*memNode]bool{}}
@@ -104,6 +145,14 @@ func (m *MemFS) CrashClone(mode CrashMode) *MemFS {
 		c.root = cloneDurable(m.root)
 	case ProcessCrash:
 		c.root = cloneVisible(m.root, map[*memNode]*memNode{})
+	case AllVisibleCrash:
+		c.root = cloneAllVisibleDurable(m.root)
+	case RandomPagesCrash:
+		rng := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
+		c.root = cloneRandomPages(m.root, rng)
+	case RandomDirOpsCrash:
+		rng := rand.New(rand.NewPCG(seed, seed^0x517cc1b727220a95))
+		c.root = cloneRandomDirOps(m.root, rng)
 	default:
 		panic(fmt.Sprintf("vfs: unknown CrashMode %d", mode))
 	}
@@ -112,11 +161,6 @@ func (m *MemFS) CrashClone(mode CrashMode) *MemFS {
 
 // cloneDurable 只沿持久的目录项复制，并把每个文件的内容取为它的持久内容。
 // 结果中一切都是「已同步」的：再崩溃一次也不会丢东西。
-//
-// 其中有两条规则：
-//   - 节点只有出现在父目录的 durableChildren 里才会留下。数据已 fsync、目录项没同步的文件会消失；
-//     新建目录所在的父目录没同步，整棵子树都会消失（DU D0）。
-//   - 留下的文件只有 durable 内容。目录项同步了、数据没 fsync 的文件，长度为 0。
 func cloneDurable(n *memNode) *memNode {
 	if !n.isDir {
 		return &memNode{data: bytes.Clone(n.durable), durable: bytes.Clone(n.durable)}
@@ -130,11 +174,112 @@ func cloneDurable(n *memNode) *memNode {
 	return d
 }
 
-// cloneVisible 深复制可见状态与持久状态，保留「已同步 / 未同步」的区别。
-//
-// 同一个节点可能同时被两个名字引用：同目录改名之后、目录同步之前，旧名在 durableChildren 里，
-// 新名在 children 里，指向的是同一个节点。memo 保证复制后它们仍指向同一个副本，
-// 否则之后对新名的 Sync 不会反映到旧名上。只被打开的句柄引用的节点（已删除的文件）不会被复制。
+// cloneAllVisibleDurable 保留全部可见目录项与可见文件内容，全部标记为已同步（第 2 类）。
+func cloneAllVisibleDurable(n *memNode) *memNode {
+	if !n.isDir {
+		return &memNode{data: bytes.Clone(n.data), durable: bytes.Clone(n.data)}
+	}
+	d := newDirNode()
+	for name, child := range n.children {
+		cc := cloneAllVisibleDurable(child)
+		d.children[name] = cc
+		d.durableChildren[name] = cc
+	}
+	return d
+}
+
+// cloneRandomPages 沿已同步目录项复制，每个文件的未同步字节按 4 KiB 页随机取值（第 3 类）。
+func cloneRandomPages(n *memNode, rng *rand.Rand) *memNode {
+	if !n.isDir {
+		b := randomPageBytes(n, rng)
+		return &memNode{data: b, durable: bytes.Clone(b)}
+	}
+	d := newDirNode()
+	// 按排序顺序遍历，保证相同 seed 产出完全确定。
+	for _, name := range slices.Sorted(maps.Keys(n.durableChildren)) {
+		cc := cloneRandomPages(n.durableChildren[name], rng)
+		d.children[name] = cc
+		d.durableChildren[name] = cc
+	}
+	return d
+}
+
+// cloneRandomDirOps 在 durableChildren 上按原序随机重放未同步目录操作的子集（第 4 类）。
+func cloneRandomDirOps(n *memNode, rng *rand.Rand) *memNode {
+	if !n.isDir {
+		b := randomPageBytes(n, rng)
+		return &memNode{data: b, durable: bytes.Clone(b)}
+	}
+	chosen := maps.Clone(n.durableChildren)
+	for _, op := range n.pendingDirOps {
+		if rng.IntN(2) == 0 {
+			continue
+		}
+		switch op.kind {
+		case OpCreate, OpMkdir:
+			chosen[op.name] = op.node
+		case OpRemove:
+			delete(chosen, op.name)
+		case OpRename:
+			if cur, ok := chosen[op.name]; ok && cur == op.node {
+				delete(chosen, op.name)
+				chosen[op.newName] = op.node
+			}
+		}
+	}
+	d := newDirNode()
+	for _, name := range slices.Sorted(maps.Keys(chosen)) {
+		cc := cloneRandomDirOps(chosen[name], rng)
+		d.children[name] = cc
+		d.durableChildren[name] = cc
+	}
+	return d
+}
+
+// randomPageBytes 构造文件在掉电后的随机内容（DU §1.2）：
+//   - 已同步且未改写的字节绝对保持不变；
+//   - 文件长度取 [min(len(durable), len(data)), max(len(durable), len(data))] 之间的随机值；
+//   - 其余未同步字节按 4 KiB 页粒度各自取「新内容 / 全零 / 随机垃圾」三者之一。
+func randomPageBytes(n *memNode, rng *rand.Rand) []byte {
+	dur, vis := n.durable, n.data
+	if bytes.Equal(dur, vis) {
+		return bytes.Clone(dur)
+	}
+	lo, hi := min(len(dur), len(vis)), max(len(dur), len(vis))
+	outLen := lo
+	if hi > lo {
+		outLen = lo + rng.IntN(hi-lo+1)
+	}
+	out := make([]byte, outLen)
+	for start := 0; start < outLen; start += crashPageSize {
+		end := min(start+crashPageSize, outLen)
+		choice := rng.IntN(3) // 0=新内容，1=全零，2=任意垃圾
+		for i := start; i < end; i++ {
+			if i < len(dur) && i < len(vis) && dur[i] == vis[i] {
+				out[i] = dur[i]
+				continue
+			}
+			// 截断缩短时 [visLen, durLen) 属于原本已同步但未同步截断的区域，保持原持久字节。
+			if i < len(dur) && i >= len(vis) {
+				out[i] = dur[i]
+				continue
+			}
+			switch choice {
+			case 0:
+				if i < len(vis) {
+					out[i] = vis[i]
+				}
+			case 1:
+				out[i] = 0
+			case 2:
+				out[i] = byte(rng.Uint32())
+			}
+		}
+	}
+	return out
+}
+
+// cloneVisible 深复制可见状态与持久状态，保留「已同步 / 未同步」的区别（含未同步目录操作）。
 func cloneVisible(n *memNode, memo map[*memNode]*memNode) *memNode {
 	if c, ok := memo[n]; ok {
 		return c
@@ -151,6 +296,16 @@ func cloneVisible(n *memNode, memo map[*memNode]*memNode) *memNode {
 	}
 	for name, child := range n.durableChildren {
 		d.durableChildren[name] = cloneVisible(child, memo)
+	}
+	if len(n.pendingDirOps) > 0 {
+		d.pendingDirOps = make([]dirOp, len(n.pendingDirOps))
+		for i, op := range n.pendingDirOps {
+			copied := op
+			if op.node != nil {
+				copied.node = cloneVisible(op.node, memo)
+			}
+			d.pendingDirOps[i] = copied
+		}
 	}
 	return d
 }
