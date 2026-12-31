@@ -6,7 +6,7 @@
 ## 1. 当前位置
 
 - **阶段**：M1（WAL 与崩溃恢复过渡实现，DU §13）已完成全部代码实现、验证并推送至 `main`（`cc46963` 起）。
-- **欠课清单**：本轮按作者确认跳过 M1 对应的 9 节前置课（`learning/NOTES.md` 第 3、4、7、8、9、10、11、12、17 课），交付时已附各精讲模块讲解稿；作者读代码或补课时可按模块回补。
+- **补课**：第 3 课已发，下一步核对作业，再补第 4 课。M1 其余待补课程为第 7、8、9、10、11、12、17 课。
 - **下一步**：
   1. 在本机 Docker（OrbStack）补跑 `just test-linux-fs`（ext4 / xfs 冒烟）与 10 分钟完整 `just stress-m1`（云端 Orb 无 Docker daemon，已实跑原生 Linux `just ci`、20 秒 WAL 模糊测试与 30 秒 `-race` 模型对拍）；
   2. 作者按讲解稿阅读 M1 核心代码；随后进入 M2（前置课第 6、13、14 课）。
@@ -39,7 +39,7 @@
 | WAL 编解码与残尾判定 | 第 4、7、8 课 跳过 | ✓ | ✓ | ✓ | ✓ | `a3362b4` |
 | 跳表内存表 | 第 10 课 跳过 | ✓ | ✓ | ✓ | ✓ | `858468c` |
 | 组提交管线与停写 | 第 9 课 跳过 | ✓ | ✓ | ✓ | ✓ | `264a171` |
-| 毒化 | 第 3 课 跳过 | ✓ | ✓ | ✓ | ✓ | `264a171` |
+| 毒化 | 第 3 课 ◐ | ✓ | ✓ | ✓ | ✓ | `264a171` |
 | 恢复（T1–T6，含 SC-64） | 第 12 课 跳过 | ✓ | ✓ | ✓ | ✓ | `264a171` |
 | 崩溃检查器（WAL 部分）、模型对拍、故障注入 | 第 17 课 跳过 | ✓ | ✓ | ✓ | ✓ | `aa87a2c` + 本次收口 |
 | `cairnkv-cli dump`（WAL）与台账守卫 | — | ✓ | ✓ | ✓ | ✓ | 本次收口 |
@@ -80,3 +80,4 @@
 | 2026-12-24 | 改用 Amp 官方开发流程，Matt Pocock 技能仅保留在本地；已核对个人指令及中英文 Humanizer 来源 | `83f9e4a` |
 | 2026-12-25 | 定稿 M5 实时支付风控状态引擎演示方案（`docs/plans/m5-fraud-demo.md`），新增决议 SC-63 替换 `examples/timeseries`；`.agents/setup` 补齐 `just` 与 Go 1.27.5 安装，`just ci` 在云端 Orb 通过 | `1100af4`、`607c384` |
 | 2026-12-25 | 完成 M1 全量设计与实现：修订 DU §13 T4 并记录 SC-64/SC-65；补齐 FF §9.2.1 独立跨块 WAL 向量；实现 `internal/keys`、`internal/wal`、`internal/memtable`、`internal/metrics`、`internal/errorfs`、`internal/engine`、根包公开 API、`vfs` 第 2/3/4 类崩溃模式与钩子、`cmd/cairnkv-cli dump`、`test/model` 有序对拍、`test/crash` I-4 深度 2 嵌套崩溃检查器（3,439 状态）与 `SIGKILL` 验收、`test/arch` 55 编号台账守卫；新增 `test-linux-fs` 与 `stress-m1` recipe；`just ci`、20s WAL fuzz、30s `-race` 对拍通过 | `cc46963` … HEAD |
+| 2026-12-27 | 开始补 M1 第 3 课：fsync 失败与毒化，待核对作业 | — |

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>第 3 课 · fsync 报错以后</title>
+<link rel="stylesheet" href="../assets/course.css">
+<style>code, a { overflow-wrap: anywhere } .opt { text-align:left }</style>
+<header class="lesson" id="top">
+  <nav class="crumbs"><a href="#case">回写推演</a> · <a href="#engine">读引擎</a> · <a href="#quiz">闭卷测验</a> · <a href="#lab">源码作业</a></nav>
+  <div class="kicker">CairnKV · 存储与文件系统 · 第 3 课</div>
+  <h1>第二次 fsync 成功，能补救第一次失败吗？</h1>
+  <p class="subtitle">先判断磁盘上可能有什么，再决定数据库能向调用者承诺什么。</p>
+  <div class="meta"><span>正文与练习 25 分钟</span><span>含阅读和作业 65 分钟</span><span>M1 · 毒化与恢复</span></div>
+</header>
+<main>
+<h3>上节留下的 LevelDB 问题</h3>
+<p><strong>那段代码会返回成功，但这不足以证明原来的写入已经持久。</strong>第 2 课看的 <code>SyncFd</code> 在启用 <code>F_FULLFSYNC</code> 时，只对成功提前返回。只要失败，它就继续执行构建时选定的 <code>fdatasync</code> 或 <code>fsync</code>。后者返回 0，调用者就看不到前一次的 <code>EIO</code>（I/O 错误）了。</p>
+<p>对照 Go 的 macOS 实现：<code>ENOTSUP</code> 表示不支持这个请求，Go 才回退到普通 fsync。即使返回 nil，调用者也看不出保证已经变弱。<code>EINTR</code> 表示调用被打断，Go 会重试；<code>EIO</code> 则直接上报。下面借 Linux 的回写机制构造反例，不假定 macOS 内核也这样处理脏页。</p>
+
+<h2>0. 学习清单</h2>
+<p>只读表中指定的小节。时间紧的话，做完前三步休息，下次从闭卷题开始。</p>
+<div class="table-wrap"><table class="reading">
+  <thead><tr><th>类型</th><th>材料与任务</th><th>用时</th></tr></thead>
+  <tbody>
+    <tr><td>必读</td><td>《操作系统导论》第 42 章「崩溃一致性：FSCK 和日志」§42.3「解决方案 2：日志（或预写日志）」，只重读「补充：强制写入磁盘」。圈出日志协议依赖的设备承诺。</td><td>5 分钟</td></tr>
+    <tr><td>必读</td><td>（英文）<a href="https://man7.org/linux/man-pages/man2/fsync.2.html">Linux fsync(2)</a>，只读 ERRORS 的 EIO 条目。找出为什么报错的文件描述符未必就是写入出错数据的那个。</td><td>5 分钟</td></tr>
+    <tr><td>源码</td><td>（英文）<a href="https://github.com/google/leveldb/blob/7ee830d/util/env_posix.cc#L397-L418">LevelDB · SyncFd</a> 和 <a href="https://go.dev/src/internal/poll/fd_fsync_darwin.go">Go · FD.Fsync</a>，只看首次调用失败后的分支。</td><td>5 分钟</td></tr>
+    <tr><td>源码</td><td>CairnKV《持久化规格》<code>docs/durability.md</code> §1.4、§2.1、§9、§10，对照第 5 节的四个函数。</td><td>15 分钟</td></tr>
+    <tr><td>选读</td><td>（英文）LWN <a href="https://lwn.net/Articles/752063/">PostgreSQL's fsync() surprise</a>，只读讨论写回错误后脏页状态的段落。找出第二次同步缺了什么。</td><td>另加 5 分钟</td></tr>
+  </tbody>
+</table></div>
+<ol class="checklist" data-key="0003">
+  <li><label><input type="checkbox"> 3 分钟 · 预览第 1 节，先猜断电后读到 A 还是 B。</label></li>
+  <li><label><input type="checkbox"> 15 分钟 · 读两份必读材料和两段英文源码，写下哪条路径保留 EIO。</label></li>
+  <li><label><input type="checkbox"> 12 分钟 · 推演第 1、2 节，分别写出 k1、k2、k3 的结果。</label></li>
+  <li><label><input type="checkbox"> 6 分钟 · 合上原文，做第 3 节，记下首次错题。</label></li>
+  <li><label><input type="checkbox"> 4 分钟 · 不看上文，默写第 4 节的因果链。</label></li>
+  <li><label><input type="checkbox"> 25 分钟 · 读规格和源码 15 分钟，做作业 10 分钟，带着疑问回来。</label></li>
+</ol>
+
+<h2 id="case">1. 脏标记清了，盘上却还是 A</h2>
+<p>拿一个已经存在的文件做思想实验。盘上某页是 A。程序把同一位置改成 B，<code>write</code> 返回完整长度。内核先把 B 放进页缓存，并标记这页需要回写。这个标记叫 <em>dirty</em>。现在只考察同一个打开的文件，两次同步之间没有新写入。</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>一个可能的执行过程</th><th>页缓存</th><th>断电后保留</th></tr></thead>
+  <tbody>
+    <tr><td>① write 成功</td><td>B，待回写</td><td>A</td></tr>
+    <tr><td>② 内核发起回写，清除脏标记</td><td>B，回写中</td><td>A</td></tr>
+    <tr><td>③ 写盘失败，内核记录错误，未重新标脏</td><td>B，干净</td><td>A</td></tr>
+    <tr><td>④ 第一次 fsync 报 EIO</td><td>B，干净</td><td>A</td></tr>
+    <tr><td>⑤ 第二次 fsync 返回 0</td><td>B，干净</td><td>A</td></tr>
+  </tbody>
+</table></div>
+<p>把两件事分开看。<strong>还有哪些页要写？</strong>在这个例子里，B 没重新排进待写队列。<strong>还有哪些错误要报告？</strong>这个打开的文件已经收过那次错误，内核未必再报一次。两边都没有新工作，第二次调用就可能成功，哪怕设备已经恢复，B 也没再发出去。</p>
+<details><summary>如果在第 ⑤ 步后立刻读，读到 B 能排除这个例子吗？</summary>
+<p>不能。普通读可能直接命中页缓存。甚至只杀进程再打开文件，内核仍在，缓存也可能还在。断电才会丢掉这份内存副本。前两种观察都不能证明盘上有 B。</p></details>
+<p>这就是 fsyncgate 最容易误判的地方。不同文件系统和故障路径可能给出不同结果。只要上表有一种可能，数据库就不能把第二次的 0 当作原写入的收据。反过来，错误也不等于回滚：另一次执行中，B 可能已写完，出错的是同一文件的其他回写。</p>
+
+<h2 id="engine">2. 把这次错误放进 CairnKV</h2>
+<p>数据库用预写日志（WAL）记下修改，重开时靠它重建内存表。内存表负责让读者快速查到值。多个写请求可以共用一次同步，这叫组提交。一旦引擎无法兑现持久性承诺，它就记住首个错误，停止用这个实例提供正常读写服务。这种状态叫<strong>毒化</strong>，只属于当前实例。</p>
+<p>假设三个键原来都不存在。k1 已按默认同步模式成功写入。k2 的日志已经交给内核，同步却报 EIO。k3 在收到这个错误后才提交。此时先别重开，沿着写入路径走一遍：</p>
+<pre><code>写 WAL → 刷出用户态缓冲 → 按组同步
+                          ├ 成功 → 写内存表 → 发布可见序号 → 返回成功
+                          └ 失败 → 记住错误 → 整组返回错误</code></pre>
+<p>可见序号是读者能看到的最新版本号。k2 虽然分到了序号，但失败分支绕过了写内存表和发布序号。此时 <code>Get(k1)</code> 也会报错。那是实例拒绝服务，不能据此推断 k1 丢了。</p>
+<details><summary>先预测：排除额外损坏，断电后正常恢复，三个键分别如何？</summary>
+<ul>
+  <li>k1 已同步确认。在项目的持久性假设下应保留。</li>
+  <li>k2 没获确认。日志完整、有效且在可重放范围内，就会重放；若这条记录完全没留下，就没有 k2。若发现不能按残尾处理的损坏，打开也可能失败。</li>
+  <li>k3 在毒化后被拒绝，没进 WAL。假设没有其他写入者，恢复不会凭空造出 k3。</li>
+</ul></details>
+<p>把 k2 换成两个一起等同步的批次。共用一次同步意味着两位调用者都收到错误。每个批次各有一条逻辑日志记录，恢复时可能只留下第一个完整批次。<strong>共享一次同步不等于共享一个原子事务。</strong>一个批次内部则不能只重放一半操作。</p>
+<h3>为什么连下一笔也要拦？</h3>
+<p>设想 k2 的日志中间留了缺口，引擎却继续追加 k3 并确认成功。重开时，解析器可能在 k2 处就因损坏停下，根本到不了 k3。只把错误返回给 k2 的调用者，保护不了后来的 k3。CairnKV 选择停下来，由恢复流程重新检查日志。</p>
+<h3>按操作判断，别只看错误码</h3>
+<ul>
+  <li>同步失败（PS-1）：包括文件同步、目录同步及为同步打开目录失败。<code>SyncTo</code> 只是回写提示，成功不能确认，出错却仍要毒化。</li>
+  <li>关键写入失败（PS-2）：例如创建、写入或关闭 WAL 失败，日志可能只写了一部分，不等下一次同步。</li>
+  <li>普通读出错（PS-5）：把 EIO 或损坏错误交给调用者，不据此毒化整个实例。这不表示坏数据可以当作键不存在。</li>
+</ul>
+<p>规格 §9 把后果分为六项。读写入口保留毒化错误和原始原因（E1），已有迭代器可通过 <code>Error()</code> 报错。失败组不应用，后继队首进入写入前重查（E2）。停止启动后台任务（E3），只通知一次（E4）。已毒化的实例关闭时跳过刷盘和同步，释放文件与锁并返回错误（E5）。随后可以在同一进程正常执行 <code>Open</code>（E6），恢复仍可能因损坏失败。</p>
+
+<h2 id="quiz">3. 合上原文，推断结果</h2>
+<div class="quiz" data-answer="b">
+  <p class="q">① 临时文件写完后没同步文件，只做了 rename 和目录同步。断电后新名字还在，能推断什么？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">新名字存在，内容也必定完整</button>
+    <button class="opt" data-k="b">新名字存在，内容仍可能缺失</button>
+    <button class="opt" data-k="c">新名字存在，内容必定为空</button>
+  </div>
+  <p class="why" hidden>目录记录名字指向谁。同步目录不能代替同步临时文件的内容。</p>
+</div>
+<div class="quiz" data-answer="c">
+  <p class="q">② macOS 上 Go 的强同步收到 ENOTSUP，回退调用成功。调用者看到什么？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">返回错误，设备缓存状态未知</button>
+    <button class="opt" data-k="b">返回成功，设备缓存已经刷清</button>
+    <button class="opt" data-k="c">返回成功，设备缓存未必刷清</button>
+  </div>
+  <p class="why" hidden>普通 fsync 成功掩去了能力降级。若首次是 EIO，Go 不走这个回退分支。</p>
+</div>
+<div class="quiz" data-answer="a">
+  <p class="q">③ k1 改用 NoSync，之后唯一一次覆盖它的同步报错。毒化关闭后断电，能否要求恢复 k1？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">不能，尚无成功的持久化确认</button>
+    <button class="opt" data-k="b">能，之前的写调用已返回成功</button>
+    <button class="opt" data-k="c">能，关闭会重新同步整份日志</button>
+  </div>
+  <p class="why" hidden>NoSync 只等日志交给内核。失败的同步和毒化关闭都不会补上持久性保证。可能丢不等于必然丢。</p>
+</div>
+<div class="quiz" data-answer="b">
+  <p class="q">④ 两个独立批次共用一次失败的同步。断电后只剩第一个完整批次，第二个完全没写到盘。正常恢复会怎样？</p>
+  <div class="opts">
+    <button class="opt" data-k="a">整组都报过错，跳过两个批次</button>
+    <button class="opt" data-k="b">重放第一个，第二个无从重放</button>
+    <button class="opt" data-k="c">共享一次同步，拒绝打开数据库</button>
+  </div>
+  <p class="why" hidden>恢复读的是有效日志记录。调用者收到的返回值没有作为一份回滚清单写进 WAL。</p>
+</div>
+<p class="quiz-score" aria-live="polite"></p>
+
+<h2>4. 用四句话默写原因</h2>
+<p>从「write 已返回」开始，解释为什么第二次 fsync 能成功、普通读能读到新值、断电后却仍是旧值，以及为什么不能继续确认下一组。</p>
+<details><summary>写完再对照</summary><p>新值进了页缓存。回写失败后，页可能没再标脏，错误也已经报告过，所以再同步可能没做新的数据写入。普通读能命中缓存，断电后只剩盘上的旧值。若继续确认后面的写入，恢复可能越不过前面损坏的记录。</p></details>
+
+<h2 id="lab">5. 源码作业：测试到底证明了什么？</h2>
+<p>从 <code>internal/engine/</code> 开始。先读测试，再顺着出错分支找返回点。下面的行号对应 M1 版本。</p>
+<ol>
+  <li><a href="https://github.com/LystranG/cairnkv/blob/259b052/internal/engine/poison_close_test.go#L14-L94">poison_close_test.go:14</a> · 第一个子测试只在 WAL 同步上注入故障。圈出重开后实际检查的键。</li>
+  <li><a href="https://github.com/LystranG/cairnkv/blob/259b052/internal/engine/commit.go#L325-L442">commit.go:325 · commitGroup</a> · 对照第 371、419、438 行，区分分配和发布。</li>
+  <li><a href="https://github.com/LystranG/cairnkv/blob/259b052/internal/engine/poison.go#L27-L55">poison.go:27 · poison</a> · 找到只保存首错的条件和通知位置。</li>
+  <li><a href="https://github.com/LystranG/cairnkv/blob/259b052/internal/engine/close.go#L11-L101">close.go:11 · Close</a> · 找到等待写入结束后再次检查错误的地方。</li>
+</ol>
+<pre><code>go test ./internal/engine -run TestINV5 -count=1 -v</code></pre>
+<p>这里用内存文件系统和故障开关测试引擎分支。它没有模拟 Linux 内核清除脏标记，也没有真的让设备掉电。</p>
+<details><summary>作业 1 · 为什么重开后只断言 k1=v1，不能加一条「k2 必须不存在」？</summary><p>k1 有同步确认。k2 的同步报错发生在日志写出之后，测试关闭再打开时没有模拟断电。此时仍可能读到完整的 k2 记录。要求它消失相当于额外要求引擎实现回滚。</p></details>
+<details><summary>作业 2 · 如果删掉同步错误分支里的提前返回，只留下 poison，会发生什么？</summary><p>代码会继续标记同步成功、写内存表并推进可见序号，最后把 nil 传给 finishGroup。只看到实例已毒化，不能证明失败组没被应用。还得检查出错分支有没有绕过发布。</p></details>
+<details><summary>作业 3 · Close 开始时还健康，等写入者退出期间才发生 EIO。为什么不能只看入口状态？</summary><p>入口的判断已经过时。close.go:51 再看 poisonErr，才能跳过正常关闭的同步路径，保留写入者遇到的首个错误。</p></details>
+<p>把首次得分、错题号、默写、作业和疑问发回对话。只想先答一题，就从作业 1 开始。</p>
+<a href="#top">回到课首 ↑</a>
+</main>
+<script src="../assets/checklist.js"></script>
+<script src="../assets/quiz.js"></script>
+</html>
