@@ -7,6 +7,7 @@
 
 - **阶段**：M1（WAL 与崩溃恢复过渡实现，DU §13）已完成全部代码实现、验证并推送至 `main`（`cc46963` 起）。
 - **补课**：第 3 课已发，下一步核对作业，再补第 4 课。M1 其余待补课程为第 7、8、9、10、11、12、17 课。
+- **开发环境**：当前 Orb 已启用 Go LSP，待推送后在新 Orb 验证。
 - **下一步**：
   1. 在本机 Docker（OrbStack）补跑 `just test-linux-fs`（ext4 / xfs 冒烟）与 10 分钟完整 `just stress-m1`（云端 Orb 无 Docker daemon，已实跑原生 Linux `just ci`、20 秒 WAL 模糊测试与 30 秒 `-race` 模型对拍）；
   2. 作者按讲解稿阅读 M1 核心代码；随后进入 M2（前置课第 6、13、14 课）。
@@ -24,6 +25,7 @@
 | 模块 | 课 | 计划 | 实现 | 自审 | 讲解 | 提交 |
 |---|---|---|---|---|---|---|
 | go.mod、目录、LICENSE、justfile、CI | — | ✓ | ✓ | ✓ | ✓ | `d166dd2` |
+| Amp Files 的 Go LSP | — | — | ✓ | ✓ | ✓ | — |
 | 错误类型（10 个，SC-20） | — | ✓ | ✓ | ✓ | ✓ | `332cec5` |
 | `vfs` 接口 + os 实现 | 第 2 课 ✓ | ✓ | ✓ | ✓ | ✓ | `7160492` |
 | 内存 vfs（区分已同步 / 未同步、记录操作轨迹） | 第 2 课 ✓ | ✓ | ✓ | ✓ | ✓ | `7160492` |
@@ -81,3 +83,4 @@
 | 2026-12-25 | 定稿 M5 实时支付风控状态引擎演示方案（`docs/plans/m5-fraud-demo.md`），新增决议 SC-63 替换 `examples/timeseries`；`.agents/setup` 补齐 `just` 与 Go 1.27.5 安装，`just ci` 在云端 Orb 通过 | `1100af4`、`607c384` |
 | 2026-12-25 | 完成 M1 全量设计与实现：修订 DU §13 T4 并记录 SC-64/SC-65；补齐 FF §9.2.1 独立跨块 WAL 向量；实现 `internal/keys`、`internal/wal`、`internal/memtable`、`internal/metrics`、`internal/errorfs`、`internal/engine`、根包公开 API、`vfs` 第 2/3/4 类崩溃模式与钩子、`cmd/cairnkv-cli dump`、`test/model` 有序对拍、`test/crash` I-4 深度 2 嵌套崩溃检查器（3,439 状态）与 `SIGKILL` 验收、`test/arch` 55 编号台账守卫；新增 `test-linux-fs` 与 `stress-m1` recipe；`just ci`、20s WAL fuzz、30s `-race` 对拍通过 | `cc46963` … HEAD |
 | 2026-12-27 | 开始补 M1 第 3 课：fsync 失败与毒化，待核对作业 | — |
+| 2026-12-31 | 配置 gopls，验证重复唤醒、悬停信息、跨文件定义与引用查询 | — |

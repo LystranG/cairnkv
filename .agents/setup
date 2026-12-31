@@ -2,6 +2,7 @@
 set -euo pipefail
 
 GO_VERSION="1.27.5"
+GOPLS_VERSION="v0.25.0"
 
 # Keep user and Go tool directories on PATH across snapshot restores.
 for dir in "$HOME/.local/bin" "/usr/local/go/bin"; do
@@ -45,6 +46,11 @@ if ! command -v go >/dev/null || [[ "$(go env GOVERSION 2>/dev/null || true)" !=
   sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
 fi
 
+if [[ $("$HOME/.local/bin/gopls" version 2>/dev/null || true) != "golang.org/x/tools/gopls $GOPLS_VERSION" ]]; then
+  echo "==> Installing gopls $GOPLS_VERSION..."
+  GOBIN="$HOME/.local/bin" go install "golang.org/x/tools/gopls@$GOPLS_VERSION"
+fi
+
 if ! command -v codegraph >/dev/null || [[ $(codegraph --version) != 1.6.7 ]]; then
   npm install --prefix "$HOME/.local" --global @colbymchenry/codegraph@1.6.7
 fi
@@ -56,4 +62,4 @@ if [[ ! -f .codegraph/codegraph.db ]]; then
   codegraph init --yes --local-only
 fi
 graphify hook install
-.agents/resume
+.agents/resume --index-only

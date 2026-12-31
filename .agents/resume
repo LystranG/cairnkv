@@ -2,5 +2,8 @@
 set -euo pipefail
 
 export PATH="$HOME/.local/bin:$PATH"
+if [[ ${1:-} != --index-only ]]; then
+  amp orb services ensure
+fi
 codegraph sync
 graphify update .
